@@ -64,9 +64,15 @@ a bez WSL. Predvolene je to **plán**: nič sa nezapíše na server, kým sa nep
 
 Postup: `php -l`, `node --check`, `npm test`, kontrola aktuálnosti
 `assets/css/tailwind.css` (prestavba do dočasného súboru a porovnanie SHA-256),
-zoznam súborov z gitu filtrovaný `.deployignore`, porovnanie SHA-256 s web
-rootom, upload iba zmenených súborov cez tar stream po SSH alias `websupport`,
-overenie hashov na serveri a smoke test `/`, `/privacy.php`, `/terms.php`.
+zoznam súborov z commitu (`-Ref`, predvolene `HEAD`) filtrovaný `.deployignore`,
+porovnanie SHA-256 s web rootom, upload iba zmenených súborov cez tar stream po
+SSH alias `websupport`, overenie hashov na serveri a smoke test `/`,
+`/privacy.php`, `/terms.php`.
+
+Nasadzuje sa snímka commitu z `git archive` (s vypnutým `core.autocrlf`), nie
+pracovný strom. Server preto dostane presne commitnuté bajty: necommitnuté úpravy
+sa nenasadia (skript na ne iba upozorní) a nastavenie `core.autocrlf=true` na
+Windows nezmení konce riadkov z LF na CRLF. Pred nasadením teda treba commitnúť.
 
 Čo lokálna cesta **nerobí** rovnako ako Actions:
 
