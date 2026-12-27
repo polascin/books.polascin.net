@@ -11,14 +11,28 @@ document.addEventListener("DOMContentLoaded", () => {
   let wasEmpty = false;
 
   function normalizeIdentifier(value) {
-    // Allow ISBN/ID queries without matching hyphen or space placement.
+    // Allow ISBN/ID queries without matching hyphen, dash or space placement.
+    // Keep this class aligned with catalogNormalizeIdentifier(). U+0085 is not
+    // JavaScript whitespace and must stay, or the reload filter diverges.
     return String(value || "")
       .toLowerCase()
-      .replace(/[\s-]+/g, "");
+      .replace(
+        /[\s\u002D\u00AD\u2010\u2011\u2012\u2013\u2014\u2212\uFE63\uFF0D]+/g,
+        "",
+      );
+  }
+
+  function readSearchTerm() {
+    // Same boundary as catalogRequestText('q', 200): trim, then cap.
+    // String.prototype.trim includes U+00A0. PHP must use catalogTrim(),
+    // because trim() would leave that padding and miss the same query.
+    // Internal spaces stay so an ISBN can still be typed in groups.
+    const query = searchInput ? searchInput.value.trim() : "";
+    return Array.from(query).slice(0, 200).join("");
   }
 
   function filterBooks(event) {
-    const searchTerm = searchInput ? searchInput.value.toLowerCase() : "";
+    const searchTerm = readSearchTerm().toLowerCase();
     const searchIdentifier = normalizeIdentifier(searchTerm);
     const categoryTerm = categorySelect
       ? categorySelect.value.toLowerCase()
@@ -69,7 +83,9 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     // When a long grid collapses to zero matches, bring the empty panel into
     // view once (not on every keystroke while already empty).
-    if (showEmpty && !wasEmpty && noResults) {
+    // The first call has no event: the server already placed the panel, and
+    // scrolling on load hides the query the visitor still needs to edit.
+    if (event && showEmpty && !wasEmpty && noResults) {
       const reduceMotion = window.matchMedia(
         "(prefers-reduced-motion: reduce)",
       ).matches;
@@ -79,6 +95,12 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     }
     wasEmpty = showEmpty;
+
+    // Initial load already has the server-rendered query in the address bar.
+    // Writing it again on every page view would drop unrelated parameters.
+    if (event) {
+      writeFilterUrl();
+    }
 
     // If filtering hid the card that still holds keyboard focus, restore
     // focus to the control that triggered the filter (select or search)
@@ -94,7 +116,43 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  function clearCatalogFilters() {
+  function writeFilterUrl() {
+    // The DOM test harness has no location. Leave the address bar alone there.
+    if (
+      !window.location ||
+      !window.history ||
+      typeof window.history.replaceState !== "function"
+    ) {
+      return;
+    }
+
+    const params = new URLSearchParams();
+    const query = readSearchTerm();
+    const category = (categorySelect ? categorySelect.value : "").slice(0, 100);
+    const language = (languageSelect ? languageSelect.value : "").slice(0, 100);
+    if (query !== "") {
+      params.set("q", query);
+    }
+    if (category !== "") {
+      params.set("category", category);
+    }
+    if (language !== "") {
+      params.set("language", language);
+    }
+
+    const path = window.location.pathname || "/catalog";
+    const next = params.toString() ? `${path}?${params.toString()}` : path;
+    const current = `${path}${window.location.search || ""}`;
+    if (current !== next) {
+      window.history.replaceState(null, "", next);
+    }
+  }
+
+  function clearCatalogFilters(event) {
+    // The control is a link to /catalog so it still works with scripts off.
+    if (event && typeof event.preventDefault === "function") {
+      event.preventDefault();
+    }
     if (searchInput) {
       searchInput.value = "";
     }
@@ -105,6 +163,7 @@ document.addEventListener("DOMContentLoaded", () => {
       languageSelect.value = "";
     }
     filterBooks();
+    writeFilterUrl();
     if (searchInput) {
       searchInput.focus({ preventScroll: true });
     }
@@ -121,6 +180,15 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   if (clearFilters) {
     clearFilters.addEventListener("click", clearCatalogFilters);
+  }
+  const filterForm = document.getElementById("catalog-filters");
+  if (filterForm) {
+    filterForm.addEventListener("submit", (event) => {
+      if (event && typeof event.preventDefault === "function") {
+        event.preventDefault();
+      }
+      filterBooks(event);
+    });
   }
   if (searchInput || categorySelect || languageSelect) {
     filterBooks();

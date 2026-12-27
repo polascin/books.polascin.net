@@ -9,7 +9,9 @@ parameters:
         - about.php
         - catalog.php
         - index.php
+        - 404.php
         - privacy.php
+        - robots.php
         - setup_db.php
         - terms.php
 

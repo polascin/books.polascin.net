@@ -1,3 +1,4 @@
+const { execFileSync } = require("node:child_process");
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { existsSync, readFileSync } = require("node:fs");
@@ -55,5 +56,9 @@ describe("custom 404 page", () => {
   it("keeps Clarity consent available on branded 404 responses", () => {
     assert.match(notFound, /id="not-found-heading"/);
     assert.match(clarity, /getElementById\("not-found-heading"\)\s*!==\s*null/);
+  });
+
+  it("verifies consent behavior, including the absence of analytics on 404 responses", () => {
+    execFileSync(process.execPath, ["tools/test-clarity.cjs"], { cwd: root });
   });
 });

@@ -104,9 +104,8 @@
 }
 
 .catalog-kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.75rem;
+  display: block;
+  max-width: 100%;
   margin-bottom: 1rem;
   text-transform: uppercase;
   letter-spacing: 0.28em;
@@ -117,8 +116,11 @@
 
 .catalog-kicker::before {
   content: "";
+  display: inline-block;
   width: 3rem;
   height: 1px;
+  margin-right: 0.75rem;
+  vertical-align: middle;
   background: rgba(71, 85, 105, 0.45);
 }
 
@@ -225,6 +227,23 @@
 .catalog-search-input[type="search"]::-webkit-search-cancel-button {
   -webkit-appearance: searchfield-cancel-button;
   margin-inline-end: 0.15rem;
+}
+
+/* Tailwind preflight paints input::placeholder as #9ca3af, about 2.5:1 on
+   white. The prompt is the visible label of this field, so it has to clear
+   4.5:1. #475569 (slate-600) is about 7.6:1 on white and on the frosted
+   field. The input's own color does not inherit into the placeholder.
+   Keep the Firefox pseudo in its own rule. A selector list that contains
+   ::-moz-placeholder is dropped as a whole by browsers that do not know it,
+   which would leave the standard placeholder on the preflight color. */
+.catalog-search-input::-moz-placeholder {
+  color: #475569;
+  opacity: 1;
+}
+
+.catalog-search-input::placeholder {
+  color: #475569;
+  opacity: 1;
 }
 
 .catalog-summary {
@@ -501,10 +520,12 @@ html {
 /* Preskočenie na obsah — viditeľné až pri fokuse klávesnicou (WCAG 2.4.1). */
 .skip-link {
   position: absolute;
-  left: 1rem;
+  left: max(1rem, env(safe-area-inset-left, 0px));
   top: -3rem;
   z-index: 100;
   padding: 0.625rem 1rem;
+  min-height: 2.75rem;
+  box-sizing: border-box;
   background: #0f172a;
   color: #f4f1ea;
   font-family: "Cinzel", serif;
@@ -522,29 +543,62 @@ html {
 }
 
 /* viewport-fit=cover (header.php) extends the layout under the status bar.
-   Pad the sticky slate header so brand/nav stay clear of the notch, and grow
-   scroll-margin by the same inset so fragment targets clear the taller bar. */
+   Keep Tailwind py-4 (1rem) and add the notch. A bare env() value is more
+   specific than .py-4 and would replace that padding with 0 on desktop.
+   Side insets keep the brand and nav off a landscape notch. */
 body > header.sticky {
   top: 0;
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: calc(1rem + env(safe-area-inset-top, 0px));
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
-/* Same cover edge at the home indicator: keep footer links (and the Clarity
-   settings control appended into the footer) clear of the bottom inset.
-   py-8 → 2rem base padding from Tailwind. */
+/* The brand is inline-flex with tracking-widest. On a 320px row that flex
+   item refuses to shrink, so "Bibliotheca Polascini" in Cinzel spills past
+   the viewport. Below the sm breakpoint the header is a column: stretch the
+   brand to the padded container and let the words wrap. */
+@media (max-width: 639px) {
+  body > header .container {
+    align-items: stretch;
+  }
+
+  body > header .container > a.font-cinzel {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    text-align: center;
+    white-space: normal;
+  }
+}
+
+/* Home indicator and landscape side insets. py-8 is 2rem; this rule replaces
+   only padding-bottom, so the 2rem base has to stay inside the calc.
+   The Clarity settings control is appended into this footer. */
 body > footer {
   padding-bottom: calc(2rem + env(safe-area-inset-bottom, 0px));
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+#main-content {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
 /* scroll-margin-top: sticky header (py-4 + brand/nav, na mobile aj dva riadky)
    by inak prekryl začiatok obsahu po aktivácii skip-linku, footer Disclaimer
    (#legal-disclaimer) a ostatné fragmentové kotvy v main.
+   Na 320 px je nameraná výška headera 132 px. 7rem (112 px) ju neprekryje.
+   9rem (144 px) nechá miesto aj na 3 px focus outline s 2 px offsetom.
+   safe-area sa pripočítava rovnako ako padding-top headera.
    Outline hide only for non-keyboard focus so skip-link still shows :focus-visible. */
 :root {
-  --site-header-scroll-margin: calc(7rem + env(safe-area-inset-top, 0px));
+  --site-header-scroll-margin: calc(9rem + env(safe-area-inset-top, 0px));
 }
 
 #main-content,
+#home,
 #legal-disclaimer,
 #about,
 #catalog,
@@ -554,6 +608,13 @@ body > footer {
 
 #main-content:focus:not(:focus-visible) {
   outline: none;
+}
+
+/* At scroll 0 the sticky header ends exactly on this border box, so the
+   default 2px outward offset hides the 3px ring under the header.
+   A negative offset keeps the whole ring inside the top padding. */
+#main-content:focus-visible {
+  outline-offset: -3px;
 }
 
 /* Jednotný, dobre viditeľný fokusový rámček. Tailwind ho na niektorých
@@ -587,9 +648,11 @@ body > footer {
   }
 }
 
-/* The display utilities on cards must not override their hidden state. */
+/* .flex.flex-col has the same specificity as this selector. The rule used
+   to win only because style.css is linked last. !important keeps a filtered
+   card out of view if that order changes. */
 .book-item[hidden] {
-  display: none;
+  display: none !important;
 }
 
 /* Keep keyboard focus visible against the dark navigation and footer. */

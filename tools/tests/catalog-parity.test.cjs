@@ -130,6 +130,27 @@ test("books.json: Forum diabetologicum is a single merged record", () => {
   assert.match(article.description, /roč\. 1, č\. 1 \(2012\), s\. 24-31/u);
   assert.match(article.description, /ISSN 1805-3807/u);
   assert.doesNotMatch(article.description, /roč\. 11/u);
+  assert.match(
+    article.description,
+    /vyžaduje potvrdenie.*zdravotnícky pracovník/u,
+  );
+  assert.doesNotMatch(
+    article.description,
+    /len registrovaným|uvádza prvých štyroch/u,
+  );
+});
+
+test("the Forum diabetologicum migration matches the JSON description", () => {
+  const migration = readFileSync(
+    resolve(__dirname, "../sql/2026-12-14-forum-diabetologicum-access.sql"),
+    "utf8",
+  );
+  const description = migration.match(/^SET @new_description = '([^']+)';$/m);
+  assert.ok(description);
+  assert.equal(
+    description[1],
+    books().find((book) => book.isbn === "FD-40671").description,
+  );
 });
 
 test("books.json: the 2026 additions are present exactly once", () => {
@@ -194,7 +215,13 @@ test("books.json: the 2026 additions are present exactly once", () => {
     assert.equal(matches[0].url, url);
   }
 
-  for (const isbn of ["METAFYZIKA-3", "GENERACIE-HIST", "NEFRO-DPA-IT", "METAFYZIKA-4", "METAFYZIKA-5"]) {
+  for (const isbn of [
+    "METAFYZIKA-3",
+    "GENERACIE-HIST",
+    "NEFRO-DPA-IT",
+    "METAFYZIKA-4",
+    "METAFYZIKA-5",
+  ]) {
     const book = catalog.find((item) => item.isbn === isbn);
     assert.equal(book.language, isbn === "NEFRO-DPA-IT" ? "Italian" : "Slovak");
     assert.equal(book.category, "Digital Product");
@@ -235,8 +262,9 @@ const PARITY_FIELDS = [
   "language",
   "category",
 ];
-// An isolated database seeded from books.json should be byte-for-byte
-// equivalent. Production parity retains its reviewed divergence allowlist.
+// An isolated database seeded from books.json has one documented conversion:
+// setup leaves covers empty when they do not fit the legacy VARCHAR(255).
+// Only production parity uses the reviewed divergence allowlist.
 const EXPECT_DB_JSON_EXACT = Boolean(process.env.CATALOG_CHECK_DB_EXACT);
 
 const dbRows = () =>
@@ -350,12 +378,21 @@ test(
         // year is INT in MariaDB and a number in JSON; compare as strings so a
         // driver returning "2026" does not read as a difference.
         const a = String(dbRow[field] ?? "").trim();
-        const b = String(jsonRow[field] ?? "").trim();
+        const source = String(jsonRow[field] ?? "");
+        const b =
+          EXPECT_DB_JSON_EXACT &&
+          field === "cover_image" &&
+          [...source].length > 255
+            ? ""
+            : source.trim();
         if (a === b) {
           continue;
         }
 
-        if (ACCEPTED_DB_JSON_DIVERGENCE.has(`${key}::${field}`)) {
+        if (
+          !EXPECT_DB_JSON_EXACT &&
+          ACCEPTED_DB_JSON_DIVERGENCE.has(`${key}::${field}`)
+        ) {
           accepted.push(`${key}::${field}`);
           continue;
         }
@@ -375,19 +412,16 @@ test(
     // Pin the accepted set too: once a divergence is actually reconciled, this
     // fails and forces the stale entry out, so the allowlist cannot quietly grow
     // into a blanket exemption.
-    const expectedAcceptedDivergences = EXPECT_DB_JSON_EXACT
-      ? 0
-      : ACCEPTED_DB_JSON_DIVERGENCE.size;
-    assert.equal(
-      accepted.length,
-      expectedAcceptedDivergences,
-      EXPECT_DB_JSON_EXACT
-        ? `isolated database has ${accepted.length} unexpected allowed divergence(s):\n${accepted.join("\n")}`
-        : `ACCEPTED_DB_JSON_DIVERGENCE lists ${ACCEPTED_DB_JSON_DIVERGENCE.size} entries but ${accepted.length} ` +
-            `still diverge — remove the reconciled ones:\n` +
-            [...ACCEPTED_DB_JSON_DIVERGENCE]
-              .filter((e) => !accepted.includes(e))
-              .join("\n"),
-    );
+    if (!EXPECT_DB_JSON_EXACT) {
+      assert.equal(
+        accepted.length,
+        ACCEPTED_DB_JSON_DIVERGENCE.size,
+        `ACCEPTED_DB_JSON_DIVERGENCE lists ${ACCEPTED_DB_JSON_DIVERGENCE.size} entries but ${accepted.length} ` +
+          `still diverge — remove the reconciled ones:\n` +
+          [...ACCEPTED_DB_JSON_DIVERGENCE]
+            .filter((e) => !accepted.includes(e))
+            .join("\n"),
+      );
+    }
   },
 );

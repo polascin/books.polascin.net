@@ -12,11 +12,20 @@ echo "Connecting to database...\n";
 $pdo = getDbConnection();
 
 if (!$pdo) {
-    die("Failed to connect to the database. Please check your .env credentials.\n");
+    fwrite(STDERR, "Failed to connect to the database. Check the connection settings.\n");
+    exit(1);
 }
 
+$locked = false;
+$exitCode = 0;
 try {
-    // Determine if table exists before trying to create it
+    // Serialize schema checks and initial seeding for this database.
+    $lock = $pdo->query("SELECT GET_LOCK(SHA2(CONCAT(DATABASE(), ':books-setup'), 256), 10)");
+    $locked = (int)$lock->fetchColumn() === 1;
+    if (!$locked) {
+        throw new RuntimeException('Could not acquire the database setup lock.');
+    }
+
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS books (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -47,48 +56,74 @@ try {
         echo "Added missing 'web_url' column to 'books' table.\n";
     }
 
-    $stmt = $pdo->query("SELECT COUNT(*) FROM books");
-    $count = $stmt->fetchColumn();
-
-    if ($count == 0) {
-        $jsonPath = __DIR__ . '/data/books.json';
-        if (file_exists($jsonPath)) {
-            $json = file_get_contents($jsonPath);
-            $books = json_decode($json, true);
-
-            if ($books) {
-                $insert = $pdo->prepare("
-                    INSERT INTO books (title, author, year, isbn, description, cover_image, url, web_url, language, category)
-                    VALUES (:title, :author, :year, :isbn, :description, :cover_image, :url, :web_url, :language, :category)
-                ");
-
-                $insertedCount = 0;
-                foreach ($books as $book) {
-                    $insert->execute([
-                        ':title' => $book['title'] ?? '',
-                        ':author' => $book['author'] ?? '',
-                        ':year' => ($book['year'] ?? '') === '' ? null : (int)$book['year'],
-                        ':isbn' => $book['isbn'] ?? '',
-                        ':description' => $book['description'] ?? '',
-                        ':cover_image' => $book['cover_image'] ?? '',
-                        ':url' => $book['url'] ?? '',
-                        ':web_url' => $book['web_url'] ?? '',
-                        ':language' => $book['language'] ?? '',
-                        ':category' => $book['category'] ?? '',
-                    ]);
-                    $insertedCount++;
-                }
-                echo "Successfully seeded database with $insertedCount books from books.json.\n";
-            } else {
-                echo "JSON file found but could not be parsed.\n";
-            }
-        } else {
-            echo "books.json not found for initial seeding.\n";
-        }
-    } else {
+    $count = (int)$pdo->query("SELECT COUNT(*) FROM books")->fetchColumn();
+    if ($count !== 0) {
         echo "Table 'books' already contains $count records. Skipping JSON seeding.\n";
+    } else {
+        // CREATE TABLE IF NOT EXISTS leaves the engine of legacy tables intact.
+        $engine = $pdo->query("SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'books'")->fetchColumn();
+        if ($engine !== 'InnoDB') {
+            throw new RuntimeException('An empty catalog must use InnoDB before seeding.');
+        }
+        $json = @file_get_contents(__DIR__ . '/data/books.json');
+        if ($json === false) {
+            throw new RuntimeException('Could not read the catalog seed file.');
+        }
+        $books = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        if (!is_array($books) || !array_is_list($books) || $books === []) {
+            throw new RuntimeException('Expected a nonempty list in the catalog seed file.');
+        }
+
+        // The legacy cover column cannot store the long SVG data URIs.
+        // Leave those covers empty instead of storing broken, truncated URIs.
+        $coverColumn = $pdo->query("SHOW COLUMNS FROM books WHERE Field = 'cover_image'")->fetch();
+        $coverLimit = preg_match('/^varchar\((\d+)\)$/i', (string)($coverColumn['Type'] ?? ''), $matches)
+            ? (int)$matches[1] : null;
+        $pdo->exec("SET SESSION sql_mode = CONCAT_WS(',', NULLIF(@@SESSION.sql_mode, ''), 'STRICT_ALL_TABLES')");
+        $insert = $pdo->prepare("
+            INSERT INTO books (title, author, year, isbn, description, cover_image, url, web_url, language, category)
+            VALUES (:title, :author, :year, :isbn, :description, :cover_image, :url, :web_url, :language, :category)
+        ");
+
+        $omittedCovers = 0;
+        $pdo->beginTransaction();
+        foreach ($books as $book) {
+            if (!is_array($book) || !is_string($book['title'] ?? null) || trim($book['title']) === ''
+                || !is_string($book['author'] ?? null) || trim($book['author']) === '') {
+                throw new RuntimeException('A seed record has a missing title or author.');
+            }
+            $cover = $book['cover_image'] ?? '';
+            if ($coverLimit !== null && preg_match('/^.{0,' . $coverLimit . '}$/usD', $cover) !== 1) {
+                $omittedCovers++;
+                $cover = '';
+            }
+            $insert->execute([
+                ':title' => $book['title'],
+                ':author' => $book['author'],
+                ':year' => ($book['year'] ?? '') === '' ? null : (int)$book['year'],
+                ':isbn' => $book['isbn'] ?? '',
+                ':description' => $book['description'] ?? '',
+                ':cover_image' => $cover,
+                ':url' => $book['url'] ?? '',
+                ':web_url' => $book['web_url'] ?? '',
+                ':language' => $book['language'] ?? '',
+                ':category' => $book['category'] ?? '',
+            ]);
+        }
+        $pdo->commit();
+        echo 'Successfully seeded database with ' . count($books) . " books from books.json.\n";
+        if ($omittedCovers > 0) {
+            echo "Omitted $omittedCovers covers that exceed the database column width.\n";
+        }
     }
-} catch (\PDOException $e) {
-    error_log('setup_db.php failed: ' . $e->getMessage());
-    die("Setup failed during execution. Check server error logs.\n");
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    error_log('setup_db.php failed (' . get_class($e) . ', code ' . $e->getCode() . ')');
+    fwrite(STDERR, "Setup failed. Check the catalog seed file and database logs.\n");
+    $exitCode = 1;
 }
+
+// The CLI connection closes here and releases the setup lock.
+exit($exitCode);

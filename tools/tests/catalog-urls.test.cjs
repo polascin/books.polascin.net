@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const { readFileSync } = require("node:fs");
 const { resolve } = require("node:path");
 const { test } = require("node:test");
@@ -122,6 +122,17 @@ test("books.json: every URL field is a well-formed absolute https URL", () => {
       assert.doesNotThrow(
         () => new URL(raw),
         `id ${book.id}: ${field} is not a parseable URL: ${raw}`,
+      );
+      const parsed = new URL(raw);
+      assert.equal(
+        parsed.username,
+        "",
+        `id ${book.id}: ${field} hides its host behind userinfo: ${raw}`,
+      );
+      assert.equal(
+        parsed.password,
+        "",
+        `id ${book.id}: ${field} hides its host behind userinfo: ${raw}`,
       );
     }
   }
@@ -588,26 +599,39 @@ test(
           continue;
         }
 
-        const status = execFileSync(
+        const probe = spawnSync(
           "curl",
           [
-            "-s",
+            "-sS",
             "-L",
             "-o",
             process.platform === "win32" ? "NUL" : "/dev/null",
+            "--connect-timeout",
+            "8",
             "--max-time",
-            "30",
+            "20",
+            "--retry",
+            "1",
+            "--retry-max-time",
+            "25",
             "-A",
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
             "-w",
             "%{http_code}",
             raw,
           ],
-          { encoding: "utf8" },
-        ).trim();
+          { encoding: "utf8", timeout: 50_000 },
+        );
+        if (probe.error || probe.status !== 0) {
+          const error = probe.error?.code ?? probe.status ?? probe.signal;
+          failures.push(`id ${book.id} ${field} -> curl ${error}: ${host}`);
+          continue;
+        }
 
+        // curl can write a status for each attempt when retrying.
+        const status = probe.stdout.trim().slice(-3);
         if (status !== "200" && !(BOT_WALLED.has(host) && status === "403")) {
-          failures.push(`id ${book.id} ${field} -> HTTP ${status}: ${raw}`);
+          failures.push(`id ${book.id} ${field} -> HTTP ${status}: ${host}`);
         }
       }
     }

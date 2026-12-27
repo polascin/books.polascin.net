@@ -5,12 +5,19 @@
   background: rgba(15, 23, 42, 0.35);
 }
 .clarity-consent {
+  --clarity-edge: 1rem;
+  --clarity-top: max(var(--clarity-edge), env(safe-area-inset-top, 0px));
+  --clarity-bottom: max(var(--clarity-edge), env(safe-area-inset-bottom, 0px));
   position: fixed;
-  bottom: max(1rem, env(safe-area-inset-bottom, 0px));
-  left: max(1rem, env(safe-area-inset-left, 0px));
-  right: max(1rem, env(safe-area-inset-right, 0px));
+  bottom: var(--clarity-bottom);
+  left: max(var(--clarity-edge), env(safe-area-inset-left, 0px));
+  right: max(var(--clarity-edge), env(safe-area-inset-right, 0px));
   z-index: 2147483000;
   max-width: 56rem;
+  max-height: calc(100vh - var(--clarity-top) - var(--clarity-bottom));
+  max-height: calc(100dvh - var(--clarity-top) - var(--clarity-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: auto;
   padding: 1rem;
   border: 2px solid #36536b;
@@ -33,6 +40,12 @@
 .clarity-consent a {
   color: #164e78;
   text-decoration: underline;
+  /* The privacy link is an <a>, so min-height is ignored while it stays
+     inline. inline-flex makes the 44px target real. */
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 2.75rem;
 }
 .clarity-consent a:focus-visible,
 .clarity-consent button:focus-visible,
@@ -58,11 +71,7 @@
 }
 @media (max-width: 450px) {
   .clarity-consent {
-    left: max(0.5rem, env(safe-area-inset-left, 0px));
-    right: max(0.5rem, env(safe-area-inset-right, 0px));
-    bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
-    max-height: 85vh;
-    overflow: auto;
+    --clarity-edge: 0.5rem;
   }
   .clarity-consent button {
     display: block;

@@ -7,7 +7,8 @@
   // ErrorDocument keeps the typed URL in the address bar, so branded 404
   // pages are detected by the template marker instead of pathname.
   const isCustom404 = document.getElementById("not-found-heading") !== null;
-  if (!allowed.includes(location.pathname) && !isCustom404) return;
+  const pathname = location.pathname.replace(/([^/])\/$/, "$1");
+  if (!allowed.includes(pathname) && !isCustom404) return;
   // Skip consent UI when the URL may carry secrets (session replay risk).
   // Allow ordinary marketing/nav params such as utm_*, gclid, lang, page.
   const blockedParam =
@@ -23,25 +24,39 @@
   const key = "clarity-consent-v1-" + project;
   const sk = document.documentElement.lang.startsWith("sk");
   let loaded = false;
+  let consentTimer;
+  let consentExpires = 0;
   let banner;
   let backdrop;
   let escapeMode = null;
   const read = () => {
     try {
-      return JSON.parse(localStorage.getItem(key));
+      const value = JSON.parse(localStorage.getItem(key));
+      return typeof value?.granted === "boolean" &&
+        Number.isFinite(value.expires) &&
+        value.expires > Date.now()
+        ? value
+        : null;
     } catch {
       return null;
     }
   };
   const save = (granted) => {
+    const expires = Date.now() + 180 * 86400000;
     try {
-      localStorage.setItem(
-        key,
-        JSON.stringify({ granted, expires: Date.now() + 180 * 86400000 }),
-      );
+      localStorage.setItem(key, JSON.stringify({ granted, expires }));
     } catch {
-      /* Consent still applies for this page. */
+      if (!granted) {
+        // A full store may reject the write but still allow deletion.
+        // Clear any older grant before restarting the page.
+        try {
+          localStorage.removeItem(key);
+        } catch {
+          /* Storage is unavailable. */
+        }
+      }
     }
+    return expires;
   };
   function dialogFocusables() {
     return banner
@@ -98,9 +113,16 @@
     closeDialogShell();
     settings.focus();
   }
-  function apply(granted, persist = true) {
-    if (persist && !external) save(granted);
-    if (granted) {
+  function apply(granted, persist = true, expires = 0) {
+    if (persist && !external) expires = save(granted);
+    if (!external) {
+      clearTimeout(consentTimer);
+      consentExpires = granted && !isCustom404 ? expires : 0;
+      scheduleExpiry();
+    }
+    // ErrorDocument retains the requested URL. Keep settings available,
+    // but never send an arbitrary missing path to the analytics SDK.
+    if (granted && !isCustom404) {
       if (!window.clarity)
         window.clarity = function () {
           (window.clarity.q = window.clarity.q || []).push(arguments);
@@ -118,32 +140,46 @@
         document.head.appendChild(script);
         loaded = true;
       }
-    } else {
+    } else if (!granted) {
       if (window.clarity)
         window.clarity("consentv2", {
           analytics_Storage: "denied",
           ad_Storage: "denied",
         });
+      // Clarity writes these without Secure. A Secure cookie on HTTPS is not
+      // cleared by that same assignment, and some browsers ignore Max-Age.
+      const expired = "Thu, 01 Jan 1970 00:00:00 GMT";
+      const expireCookie = (assignment) => {
+        document.cookie = assignment;
+        if (location.protocol === "https:") {
+          document.cookie = assignment + "; Secure";
+        }
+      };
       for (const name of ["_clck", "_clsk"]) {
-        document.cookie = name + "=; Max-Age=0; Path=/; SameSite=Lax";
+        expireCookie(
+          name + "=; Max-Age=0; Expires=" + expired + "; Path=/; SameSite=Lax",
+        );
         const parts = location.hostname.split(".");
         while (parts.length > 1) {
-          document.cookie =
+          expireCookie(
             name +
-            "=; Max-Age=0; Path=/; Domain=." +
-            parts.join(".") +
-            "; SameSite=Lax";
+              "=; Max-Age=0; Expires=" +
+              expired +
+              "; Path=/; Domain=." +
+              parts.join(".") +
+              "; SameSite=Lax",
+          );
           parts.shift();
         }
       }
-      // Stop the already loaded SDK, including its cookieless mode.
-      if (loaded && persist) location.reload();
     }
     if (banner) {
       closeDialogShell();
       // Return keyboard focus to the footer control that owns the dialog.
       settings.focus();
     }
+    // Stop the already loaded SDK, including its cookieless mode.
+    if (!granted && loaded) location.reload();
   }
   if (external) {
     window.addEventListener("site:analytics-consent", (e) =>
@@ -217,18 +253,37 @@
     decline.focus();
   }
   const stored = read();
-  if (
-    stored &&
-    stored.expires > Date.now() &&
-    typeof stored.granted === "boolean"
-  )
-    apply(stored.granted, false);
-  else show();
-  window.addEventListener("storage", (e) => {
-    if (e.key !== key) return;
+  if (stored) apply(stored.granted, false, stored.expires);
+  // Visitors must be able to read the linked policy before making a choice.
+  else if (!isCustom404 && config.dataset.prompt !== "manual") show();
+  function syncConsent() {
     const value = read();
-    if (!value || !value.granted || value.expires <= Date.now()) {
-      if (loaded) location.reload();
-    } else apply(true, false);
+    if (value) apply(value.granted, false, value.expires);
+    else if (loaded) apply(false, false);
+  }
+  function scheduleExpiry() {
+    if (!consentExpires) return;
+    // Browser timers use a signed 32-bit delay. Recheck long grants in steps.
+    const delay = Math.min(
+      2147483647,
+      Math.max(0, consentExpires - Date.now()),
+    );
+    consentTimer = setTimeout(checkExpiry, delay);
+  }
+  function checkExpiry() {
+    clearTimeout(consentTimer);
+    if (consentExpires && consentExpires <= Date.now()) syncConsent();
+    else scheduleExpiry();
+  }
+  window.addEventListener("storage", (e) => {
+    // Storage.clear() reports a null key.
+    if (e.key === key || e.key === null) syncConsent();
+  });
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) syncConsent();
+  });
+  document.addEventListener("visibilitychange", () => {
+    // Background tabs can suspend timers until the document becomes visible.
+    if (document.visibilityState === "visible") checkExpiry();
   });
 })();

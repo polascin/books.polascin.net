@@ -1,5 +1,6 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const { readFileSync } = require("node:fs");
 const { resolve } = require("node:path");
 
@@ -8,6 +9,17 @@ const privacy = readFileSync(resolve(root, "privacy.php"), "utf8");
 const terms = readFileSync(resolve(root, "terms.php"), "utf8");
 
 describe("privacy policy aligns with Clarity consent UI", () => {
+  it("keeps the policy readable before the visitor consents", () => {
+    const render = (file) =>
+      execFileSync("php", [file], { cwd: root, encoding: "utf8" });
+    assert.match(
+      render("privacy.php"),
+      /data-privacy="\/privacy" data-prompt="manual"/,
+    );
+    assert.doesNotMatch(render("index.php"), /data-prompt="manual"/);
+    execFileSync(process.execPath, [resolve(root, "tools/test-clarity.cjs")]);
+  });
+
   it("names the privacy and terms sections from their visible headings", () => {
     assert.match(
       privacy,
@@ -29,10 +41,14 @@ describe("privacy policy aligns with Clarity consent UI", () => {
   it("documents Clarity gating, masking and withdrawal", () => {
     assert.match(privacy, /Microsoft Clarity/);
     assert.match(privacy, /Allow analytics/);
+    assert.match(privacy, /Error pages are excluded\./);
     assert.match(privacy, /Analytics settings/);
     assert.match(privacy, /masked text/i);
     assert.match(privacy, /_clck/);
     assert.match(privacy, /_clsk/);
+    assert.match(privacy, /data portability/);
+    assert.match(privacy, /object to processing/);
+    assert.match(privacy, /withdraw consent at any time/i);
   });
 
   it("styles Microsoft Clarity external references like other policy links", () => {
@@ -44,6 +60,11 @@ describe("privacy policy aligns with Clarity consent UI", () => {
       privacy,
       /href="https:\/\/learn\.microsoft\.com\/en-us\/clarity\/setup-and-installation\/clarity-cookies"[^>]*class="[^"]*focus:ring-2/,
     );
-    assert.match(privacy, /Last Updated:<\/strong> November 5, 2026/);
+    assert.match(privacy, /Last Updated:<\/strong> December 14, 2026/);
+    assert.match(
+      privacy,
+      /Under the GDPR, you have the following rights in relation to personal data processed through this website/,
+    );
+    assert.doesNotMatch(privacy, /accessing European infrastructure/);
   });
 });

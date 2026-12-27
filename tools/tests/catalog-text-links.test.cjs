@@ -16,4 +16,31 @@ describe("catalog book title links", () => {
       /\.book-title-link\s*\{[^}]*text-decoration:\s*underline/s,
     );
   });
+
+  it("marks a non-English title with the publication language", () => {
+    assert.match(
+      catalog,
+      /\$titleLang = catalogLanguageCode\(\$bookLanguage\);/,
+    );
+    assert.match(catalog, /\$titleLang !== '' && \$titleLang !== 'en'/);
+    assert.match(
+      catalog,
+      /<h3 class="font-cinzel[^"]*"<\?php echo \$titleLangAttr; \?>/,
+    );
+    assert.match(
+      catalog,
+      /<a href="<\?php echo safeUrl\(\$titleUrl\); \?>"<\?php echo \$titleLangAttr; \?> target="_blank"/,
+    );
+  });
+
+  it("gives repeated catalog action links a 44px minimum height", () => {
+    assert.match(
+      catalog,
+      /class="catalog-link-button[^"]*\bmin-h-\[2\.75rem\][^"]*\bitems-center\b/,
+    );
+    assert.doesNotMatch(
+      catalog,
+      /class="catalog-link-button[^"]*\binline-block\b/,
+    );
+  });
 });

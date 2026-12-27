@@ -8,6 +8,9 @@ Súbory vylúčené v `.deployignore` sa nenasadzujú (vrátane `setup_db.php`);
 konfigurácia) zostávajú nedotknuté. Push s `[skip deploy]` v commit message
 deploy preskočí.
 
+`.deployignore` chráni aj lokálnu konfiguráciu `.env`, jej varianty a bežné
+súbory s privátnymi kľúčmi pri prenose z pracovného adresára.
+
 Pred nasadením beží job `validate`: `php -l` na všetkých sledovaných PHP
 súboroch, `node --check` na skriptoch a prestavba Tailwind bundle, ktorá zlyhá,
 ak je commitnutý `assets/css/tailwind.css` zastaraný. Po rsyncu prebehne smoke

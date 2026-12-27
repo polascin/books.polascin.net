@@ -21,9 +21,13 @@ phpstan-baseline.neon
 .prettierrc
 .php-cs-fixer.dist.php
 .pre-commit-config.yaml
-# Zástupné hodnoty, ale na web root nepatria — prezrádzajú názvy premenných
-# a konvenciu pomenovania databázy.
-.env.example
+# Lokálna konfigurácia, jej varianty a súbory s kľúčmi nepatria do web rootu.
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
 hooks
 tools
 .vscode

@@ -53,7 +53,9 @@ function linkTarget(url) {
     return target;
   }
 
-  const direct = value.match(/^https:\/\/www\.amazon\.[a-z.]+\/.*\/?dp\/([0-9A-Z]{10})(?:[/?]|$)/);
+  const direct = value.match(
+    /^https:\/\/www\.amazon\.[a-z.]+\/.*\/?dp\/([0-9A-Z]{10})(?:[/?]|$)/,
+  );
   return direct ? direct[1] : null;
 }
 
@@ -117,7 +119,10 @@ test("books.json: every Amazon link resolves to its own record", () => {
   );
 
   const checked = checkCatalog(books, "books.json");
-  assert.ok(checked >= 14, `expected at least 14 Amazon links, checked ${checked}`);
+  assert.ok(
+    checked >= 14,
+    `expected at least 14 Amazon links, checked ${checked}`,
+  );
 });
 
 test("books.json: Blood Purification Print keeps its ISBN and its own link", () => {
@@ -137,7 +142,10 @@ test("books.json: Vital Algorithm 1st ed. Kindle links to the 1st edition", () =
   );
   const book = books.find((entry) => entry.isbn === "B0FFGG4K4D");
 
-  assert.ok(book, "Vital Algorithm Kindle 1st ed. (ASIN B0FFGG4K4D) must exist");
+  assert.ok(
+    book,
+    "Vital Algorithm Kindle 1st ed. (ASIN B0FFGG4K4D) must exist",
+  );
   assert.match(book.title, /Kindle Edition, 1st ed\.\)$/);
   assert.equal(linkTarget(book.url), "B0FFGG4K4D");
   assert.notEqual(linkTarget(book.url), "B0GGJXHQDH");
@@ -145,36 +153,57 @@ test("books.json: Vital Algorithm 1st ed. Kindle links to the 1st edition", () =
 
 // Opt-in: production is served from MariaDB and only falls back to books.json,
 // so the live `url` values need the same guard. Needs .env credentials.
-test("database: every Amazon link resolves to its own record", { skip: !process.env.CATALOG_CHECK_DB }, () => {
-  const json = execFileSync(
-    "php",
-    [
-      "-r",
-      'require $argv[1]; $pdo = getDbConnection(); if (!$pdo) { fwrite(STDERR, "no db"); exit(1); } echo json_encode($pdo->query("SELECT id, isbn, title, url, web_url FROM books ORDER BY id")->fetchAll(PDO::FETCH_ASSOC), JSON_UNESCAPED_UNICODE);',
-      resolve(__dirname, "../../includes/functions.php"),
-    ],
-    { encoding: "utf8" },
-  );
-
-  checkCatalog(JSON.parse(json), "database");
-});
-
-// Opt-in: hits amzn.to. Confirms SHORTLINK_TARGETS still describes reality —
-// a shortlink can be re-pointed in the Amazon affiliate console at any time.
-test("shortlinks still resolve to their recorded targets", { skip: !process.env.RESOLVE_SHORTLINKS }, () => {
-  for (const [slug, expected] of Object.entries(SHORTLINK_TARGETS)) {
-    const location = execFileSync(
-      "curl",
-      ["-s", "-o", process.platform === "win32" ? "NUL" : "/dev/null", "-I", "--max-time", "20", "-w", "%{redirect_url}", `https://amzn.to/${slug}`],
+test(
+  "database: every Amazon link resolves to its own record",
+  { skip: !process.env.CATALOG_CHECK_DB },
+  () => {
+    const json = execFileSync(
+      "php",
+      [
+        "-r",
+        'require $argv[1]; $pdo = getDbConnection(); if (!$pdo) { fwrite(STDERR, "no db"); exit(1); } echo json_encode($pdo->query("SELECT id, isbn, title, url, web_url FROM books ORDER BY id")->fetchAll(PDO::FETCH_ASSOC), JSON_UNESCAPED_UNICODE);',
+        resolve(__dirname, "../../includes/functions.php"),
+      ],
       { encoding: "utf8" },
     );
 
-    const match = location.match(/\/dp\/([0-9A-Z]{10})/);
-    assert.ok(match, `https://amzn.to/${slug} did not redirect to a /dp/ URL: ${location}`);
-    assert.equal(
-      match[1],
-      expected,
-      `https://amzn.to/${slug} now resolves to ${match[1]}, recorded as ${expected}`,
-    );
-  }
-});
+    checkCatalog(JSON.parse(json), "database");
+  },
+);
+
+// Opt-in: hits amzn.to. Confirms SHORTLINK_TARGETS still describes reality —
+// a shortlink can be re-pointed in the Amazon affiliate console at any time.
+test(
+  "shortlinks still resolve to their recorded targets",
+  { skip: !process.env.RESOLVE_SHORTLINKS },
+  () => {
+    for (const [slug, expected] of Object.entries(SHORTLINK_TARGETS)) {
+      const location = execFileSync(
+        "curl",
+        [
+          "-s",
+          "-o",
+          process.platform === "win32" ? "NUL" : "/dev/null",
+          "-I",
+          "--max-time",
+          "20",
+          "-w",
+          "%{redirect_url}",
+          `https://amzn.to/${slug}`,
+        ],
+        { encoding: "utf8" },
+      );
+
+      const match = location.match(/\/dp\/([0-9A-Z]{10})/);
+      assert.ok(
+        match,
+        `https://amzn.to/${slug} did not redirect to a /dp/ URL: ${location}`,
+      );
+      assert.equal(
+        match[1],
+        expected,
+        `https://amzn.to/${slug} now resolves to ${match[1]}, recorded as ${expected}`,
+      );
+    }
+  },
+);

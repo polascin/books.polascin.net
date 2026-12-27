@@ -39,15 +39,15 @@ include __DIR__ . '/includes/header.php';
 ?>
 
 <!-- HEADER / EX LIBRIS SECTION -->
-<section class="w-full flex flex-col items-center justify-center pt-8 pb-16">
+<section id="home" class="w-full flex flex-col items-center justify-center pt-8 pb-16" aria-labelledby="home-heading">
     <div class="max-w-4xl px-4 text-center mb-10">
         <p class="font-cinzel text-xs tracking-[0.28em] text-slate-600 uppercase">Bibliography, Library, and Author Archive</p>
-        <h1 class="font-cinzel text-3xl md:text-5xl tracking-[0.14em] text-slate-900 mt-4">Books by Dr. Lubomir Polascin</h1>
+        <h1 id="home-heading" class="font-cinzel text-3xl md:text-5xl tracking-[0.14em] text-slate-900 mt-4">Books by Dr. Lubomir Polascin</h1>
         <p class="font-playfair text-lg italic text-slate-600 mt-5 max-w-3xl mx-auto leading-relaxed">Bibliotheca Polascini is the central archive for books, chapters, academic publications, and literary work by Lubomir Polascin, including titles written under the pen name Walter Kyo Csoelle.</p>
     </div>
 
     <!-- Ex Libris Card from Original source -->
-    <div class="paper-texture w-80 shadow-2xl relative flex flex-col items-center border border-gray-300 pt-5 px-4 pb-5">
+    <div class="paper-texture w-80 max-w-[calc(100%-2rem)] shadow-2xl relative flex flex-col items-center border border-gray-300 pt-5 px-4 pb-5">
         
         <!-- Outer Border (8px from edge) -->
         <div class="absolute inset-2 border-2 border-slate-800 pointer-events-none"></div>
@@ -64,10 +64,10 @@ include __DIR__ . '/includes/header.php';
         <div class="relative z-10 flex flex-col items-center w-full text-slate-800 mt-1">
             
             <div class="text-center w-full">
-                <h2 class="font-cinzel text-3xl tracking-widest mt-1">EX LIBRIS</h2>
+                <h2 class="font-cinzel text-3xl tracking-widest mt-1" lang="la">EX LIBRIS</h2>
                 <div class="flex items-center justify-center gap-2 mt-2">
                     <div class="h-px bg-slate-800 w-12"></div>
-                    <span class="font-cinzel text-xs tracking-widest text-slate-700">MCMLXXI</span>
+                    <span class="font-cinzel text-xs tracking-widest text-slate-700" lang="la">MCMLXXI</span>
                     <div class="h-px bg-slate-800 w-12"></div>
                 </div>
             </div>
@@ -134,7 +134,7 @@ include __DIR__ . '/includes/header.php';
 
             <!-- Meno Majiteľa -->
             <div class="text-center w-full">
-                <p class="font-playfair italic text-lg text-slate-600 mb-0 leading-tight">ex bibliotheca</p>
+                <p class="font-playfair italic text-lg text-slate-600 mb-0 leading-tight" lang="la">ex bibliotheca</p>
                 <h2 class="font-playfair font-bold text-xl tracking-wide text-slate-900">Dr. Lubomiri Polascini</h2>
             </div>
             
@@ -167,15 +167,15 @@ include __DIR__ . '/includes/header.php';
     
     <!-- Link to the separated Catalog Page -->
     <div class="mt-12 mb-4 text-center">
-        <a href="/catalog" class="inline-block border border-slate-800 text-slate-800 px-8 py-3 font-cinzel tracking-widest text-lg hover:bg-slate-800 hover:text-white transition-all duration-300 shadow-md hover:shadow-lg">
-            View Catalogus Librorum
+        <a href="/catalog" class="inline-flex max-w-[calc(100%-2rem)] items-center justify-center text-center border border-slate-800 text-slate-800 px-8 py-3 font-cinzel tracking-widest text-lg hover:bg-slate-800 hover:text-white transition-all duration-300 shadow-md hover:shadow-lg">
+            View <span lang="la">Catalogus Librorum</span>
         </a>
     </div>
 
     <!-- Link to the separated About Page -->
     <div class="mt-4 text-center">
-        <a href="/about" class="inline-block px-6 py-2 font-cinzel tracking-widest text-sm text-slate-600 hover:text-slate-800 transition-all duration-300 underline">
-            De Auctore (About)
+        <a href="/about" class="inline-flex min-h-[2.75rem] items-center justify-center px-6 py-2 font-cinzel tracking-widest text-sm text-slate-600 hover:text-slate-800 transition-all duration-300 underline">
+            <span lang="la">De Auctore</span> (About)
         </a>
     </div>
 

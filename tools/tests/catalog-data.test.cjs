@@ -30,7 +30,10 @@ const italianMigration = readFileSync(
   "utf8",
 );
 const docxRemovalMigration = readFileSync(
-  resolve(__dirname, "../sql/2026-10-29_remove_docx_formats_and_marza_price.sql"),
+  resolve(
+    __dirname,
+    "../sql/2026-10-29_remove_docx_formats_and_marza_price.sql",
+  ),
   "utf8",
 );
 
@@ -55,7 +58,13 @@ test("Italian SK Nefro migration mirrors JSON and backs up before transaction", 
   for (const key of ["NEFRO-SKNB-1-IT", "NEFRO-SKNB-1-K-IT"]) {
     const entry = books.find((book) => book.isbn === key);
     assert.ok(entry, `${key} must exist in books.json`);
-    for (const field of ["description", "cover_image", "url", "web_url", "title"]) {
+    for (const field of [
+      "description",
+      "cover_image",
+      "url",
+      "web_url",
+      "title",
+    ]) {
       const expected =
         field === "description"
           ? descriptionBeforeDocxRemoval(entry[field])
@@ -88,8 +97,10 @@ test("SK Nefro Báza 1 Kindle editions have distinct verified catalog records", 
       language: "English",
       author: "Ľubomír Polaščín",
       url: "https://www.amazon.co.uk/Nefro-B%C3%A1za-Collected-specialist-nefro-polascin-net-ebook/dp/B0HM3F4F8T",
-      webUrl: "https://nefro.polascin.net/publikacia.php?slug=sk-nefro-baza-1-en",
-      description: /387 specialist articles.*1,782 pages and 393 illustrations/u,
+      webUrl:
+        "https://nefro.polascin.net/publikacia.php?slug=sk-nefro-baza-1-en",
+      description:
+        /387 specialist articles.*1,782 pages and 393 illustrations/u,
     },
   ];
 
@@ -202,7 +213,11 @@ test("SK Nefro Báza 1 is held once, with both verified channels", () => {
 
 test("NEFRO-BWO-DE keeps the free PDF primary and adds the paid Gumroad bundle", () => {
   const matches = books.filter((entry) => entry.isbn === "NEFRO-BWO-DE");
-  assert.equal(matches.length, 1, "NEFRO-BWO-DE must remain a single catalog record");
+  assert.equal(
+    matches.length,
+    1,
+    "NEFRO-BWO-DE must remain a single catalog record",
+  );
 
   const [book] = matches;
   assert.equal(book.title, "SK Nefro: Belegt, wahrscheinlich, offen");
@@ -217,21 +232,32 @@ test("NEFRO-BWO-DE keeps the free PDF primary and adds the paid Gumroad bundle",
     "https://polascin.gumroad.com/l/sk-nefro-belegt-wahrscheinlich-offen-de",
   );
   assert.match(book.description, /^Kostenloses PDF \(105 Seiten\)/u);
-  assert.match(book.description, /16 Kapitel-Editorials und einem Editorial zum Anhang/u);
+  assert.match(
+    book.description,
+    /16 Kapitel-Editorials und einem Editorial zum Anhang/u,
+  );
   assert.match(book.description, /separates kostenpflichtiges Gumroad-Paket/iu);
-  assert.match(book.description, /17 erweiterte Kapitel-Editorials zu 387 Fachartikeln/u);
+  assert.match(
+    book.description,
+    /17 erweiterte Kapitel-Editorials zu 387 Fachartikeln/u,
+  );
   assert.match(book.description, /PDF, EPUB, AZW3 und ODT; ohne DRM/u);
   assert.match(book.description, /keine offene Lizenz/u);
   assert.match(book.description, /Ohne ISBN und DOI/u);
   assert.doesNotMatch(book.description, /Ã|Ä|Å/u);
 
-  assert.match(salesSourceMigration, /CREATE TABLE IF NOT EXISTS[\s\S]*?START TRANSACTION/u);
+  assert.match(
+    salesSourceMigration,
+    /CREATE TABLE IF NOT EXISTS[\s\S]*?START TRANSACTION/u,
+  );
   assert.match(salesSourceMigration, /WHERE isbn = 'NEFRO-BWO-DE'/u);
   assert.match(salesSourceMigration, /NOT \(description <=>/u);
   assert.match(salesSourceMigration, /NOT \(web_url <=>/u);
   assert.match(salesSourceMigration, /COMMIT;[\s\S]*?Rollback/u);
   assert.ok(
-    salesSourceMigration.includes(descriptionBeforeDocxRemoval(book.description)),
+    salesSourceMigration.includes(
+      descriptionBeforeDocxRemoval(book.description),
+    ),
     "SQL migration must contain the exact JSON description",
   );
   assert.ok(
@@ -300,24 +326,38 @@ test("ID 12 and ID 13: verified historical conference programs and authorship", 
   const tigisUrl =
     "https://www.tigis.cz/images/stories/Aktuality_nefro/2016/03/AVN_program_3_2016.pdf";
   const tigis = books.filter((b) => b.url === tigisUrl);
-  assert.equal(tigis.length, 3, "AVN 2016 program PDF is shared by three items");
+  assert.equal(
+    tigis.length,
+    3,
+    "AVN 2016 program PDF is shared by three items",
+  );
   const b12 = tigis.find((b) => /PONTICELLIHO SCHÉMY/i.test(b.title));
   assert.ok(b12, "ID 12 must link to verified Tigis program PDF");
   assert.match(b12.title, /PONTICELLIHO SCHÉMY/i);
   assert.match(b12.description, /programový záznam/i);
   assert.match(b12.description, /nejde o dostupný plný abstrakt/i);
 
-  // ID 13: KNS 2013 program
+  // ID 13: official KNS 2013 announcement reproduces the program.
   const knsUrl =
-    "https://www.nefro.sk/fileadmin/Nefro/Odborne_akcie/program_KNS_2013_marec.pdf";
+    "https://www.nefro.sk/aktuality/detail-novinky/wkd-svetovy-den-obliciek-bratislava-14/";
   const b13 = books.find((b) => b.url === knsUrl);
-  assert.ok(b13, "ID 13 must link to verified KNS 2013 program PDF");
-  assert.equal(b13.author, "MUDr. Ľubomír Polaščín");
-  assert.equal(
-    b13.web_url,
-    "https://www.nefro.sk/aktuality/detail-novinky/wkd-svetovy-den-obliciek-bratislava-14/?tx_ttnews%5Bpointer%5D=12",
+  assert.ok(
+    b13,
+    "ID 13 must link to the society’s KNS 2013 program announcement",
   );
+  assert.equal(b13.author, "MUDr. Ľubomír Polaščín");
+  assert.equal(b13.web_url, "");
   assert.match(b13.description, /programový záznam/i);
+});
+
+test("DIA interview links directly to the publisher’s article", () => {
+  const article = books.find((book) => book.isbn === "DIA-2054968");
+  assert.ok(article);
+  assert.equal(
+    article.url,
+    "https://dia.hnonline.sk/dia/zdravie/2054968-cukrovka-nici-oblicky-coraz-viac",
+  );
+  assert.equal(article.web_url, "");
 });
 
 test("New editions (A, B, C, D) are held with verified metadata and channels", () => {
@@ -400,7 +440,11 @@ test("AVN 2016 congress talks are program records, not articles", () => {
     const matches = books.filter(
       (entry) => entry.isbn === expected.isbn || entry.title === expected.title,
     );
-    assert.equal(matches.length, 1, `${expected.isbn} must appear exactly once`);
+    assert.equal(
+      matches.length,
+      1,
+      `${expected.isbn} must appear exactly once`,
+    );
 
     const [talk] = matches;
     assert.equal(talk.isbn, expected.isbn);
@@ -467,14 +511,16 @@ test("2026 editions: new language records, verified metadata and catalog totals"
       isbn: "NEFRO-SKNB-1-DE",
       title: "SK Nefro Báza 1 — Deutsche Ausgabe",
       language: "German",
-      pages: /387 odborných článkov na 1912 stranách, 393 ilustrácií a 652560 slov/u,
+      pages:
+        /387 odborných článkov na 1912 stranách, 393 ilustrácií a 652560 slov/u,
       url: "https://nefro.polascin.net/publikacia.php?slug=sk-nefro-baza-1-de",
     },
     {
       isbn: "NEFRO-SKNB-1-K-DE",
       title: "SK Nefro Báza 1 Kompendium — Deutsche Ausgabe",
       language: "German",
-      pages: /387 odborných článkov.*300 stranách; 137769 slov, bez ilustrácií/u,
+      pages:
+        /387 odborných článkov.*300 stranách; 137769 slov, bez ilustrácií/u,
       url: "https://nefro.polascin.net/publikacia.php?slug=sk-nefro-baza-1-kompendium-de",
     },
     {
@@ -502,7 +548,8 @@ test("2026 editions: new language records, verified metadata and catalog totals"
       isbn: "METAFYZIKA-5",
       title: "Metafyzika 5",
       language: "Slovak",
-      pages: /1\. novembra 2026.*24\. októbra 2026.*Hranice medicíny.*36 strán, 669 kB/u,
+      pages:
+        /1\. novembra 2026.*24\. októbra 2026.*Hranice medicíny.*36 strán, 669 kB/u,
       url: "https://polascin.net/library.php?slug=metafyzika-5&lang=sk",
     },
     {
@@ -523,14 +570,16 @@ test("2026 editions: new language records, verified metadata and catalog totals"
       isbn: "NEFRO-SKNB-1-IT",
       title: "SK Nefro Báza 1 — Edizione italiana",
       language: "Italian",
-      pages: /387 odborných článkov na 1853 stranách, 393 ilustrácií a 722612 slov/u,
+      pages:
+        /387 odborných článkov na 1853 stranách, 393 ilustrácií a 722612 slov/u,
       url: "https://nefro.polascin.net/publikacia.php?slug=sk-nefro-baza-1-it",
     },
     {
       isbn: "NEFRO-SKNB-1-K-IT",
       title: "SK Nefro Báza 1 Compendio — Edizione italiana",
       language: "Italian",
-      pages: /387 odborných článkov.*290 stranách; 154412 slov, bez ilustrácií/u,
+      pages:
+        /387 odborných článkov.*290 stranách; 154412 slov, bez ilustrácií/u,
       url: "https://nefro.polascin.net/publikacia.php?slug=sk-nefro-baza-1-kompendium-it",
     },
   ];
@@ -543,12 +592,19 @@ test("2026 editions: new language records, verified metadata and catalog totals"
           entry.language === expected.language &&
           entry.url === expected.url),
     );
-    assert.equal(matches.length, 1, `${expected.title} must appear exactly once`);
+    assert.equal(
+      matches.length,
+      1,
+      `${expected.title} must appear exactly once`,
+    );
 
     const [entry] = matches;
     assert.equal(entry.title, expected.title);
     assert.equal(entry.language, expected.language);
-    assert.equal(entry.category, expected.isbn === "METAFYZIKA" ? "Philosophy" : "Digital Product");
+    assert.equal(
+      entry.category,
+      expected.isbn === "METAFYZIKA" ? "Philosophy" : "Digital Product",
+    );
     assert.equal(entry.url, expected.url);
     assert.match(entry.description, expected.pages);
     assert.ok(entry.isbn.length <= 20, `${entry.isbn} must fit VARCHAR(20)`);
@@ -558,8 +614,14 @@ test("2026 editions: new language records, verified metadata and catalog totals"
     const entry = catalog.find((book) => book.isbn === key);
     assert.match(entry.description, /16/u);
     assert.match(entry.description, /387/u);
-    assert.match(entry.description, /not the complete|nejde o úplný|kein vollständiger/u);
-    assert.match(entry.description, /all rights reserved|všetky práva vyhradené|alle Rechte vorbehalten/u);
+    assert.match(
+      entry.description,
+      /not the complete|nejde o úplný|kein vollständiger/u,
+    );
+    assert.match(
+      entry.description,
+      /all rights reserved|všetky práva vyhradené|alle Rechte vorbehalten/u,
+    );
     assert.match(
       entry.description,
       /does not grant an open license|neudeľuje otvorenú licenciu|keine offene Lizenz/u,
@@ -573,8 +635,14 @@ test("2026 editions: new language records, verified metadata and catalog totals"
   );
   assert.equal(new Set(catalog.map((entry) => entry.category)).size, 9);
   assert.equal(new Set(catalog.map((entry) => entry.language)).size, 4);
-  assert.equal(catalog.filter((entry) => entry.language === "German").length, 3);
-  assert.equal(catalog.filter((entry) => entry.language === "Italian").length, 3);
+  assert.equal(
+    catalog.filter((entry) => entry.language === "German").length,
+    3,
+  );
+  assert.equal(
+    catalog.filter((entry) => entry.language === "Italian").length,
+    3,
+  );
   assert.deepEqual(
     catalog.map((entry) => entry.id),
     Array.from({ length: 53 }, (_, i) => i + 1),
@@ -593,7 +661,9 @@ test("catalog migration mirrors the changed JSON record descriptions", () => {
     const entry = books.find((book) => book.isbn === key);
     assert.ok(entry, `${key} must exist in books.json`);
     assert.ok(
-      catalogMigration.includes(descriptionBeforeDocxRemoval(entry.description)),
+      catalogMigration.includes(
+        descriptionBeforeDocxRemoval(entry.description),
+      ),
       `${key}: SQL migration description must match data/books.json`,
     );
     assert.ok(
@@ -641,7 +711,11 @@ test("Metafyzika 4 and 5 migration matches its JSON records and backs up before 
       metafyzika45Migration.indexOf("\nSTART TRANSACTION;"),
     "backup table must be created before the transaction starts",
   );
-  assert.ok(metafyzika45Migration.includes("books_backup_2026_10_24_metafyzika_4_and_5"));
+  assert.ok(
+    metafyzika45Migration.includes(
+      "books_backup_2026_10_24_metafyzika_4_and_5",
+    ),
+  );
   // Ids are pinned to the books.json ids: production AUTO_INCREMENT was already
   // 53 on 2026-10-24, so an unpinned insert would have drifted to 53 and 54.
   assert.match(metafyzika45Migration, /SELECT 52,\s+'Metafyzika 4'/u);

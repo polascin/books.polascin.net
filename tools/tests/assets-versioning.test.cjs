@@ -22,7 +22,10 @@ describe("static asset versioning", () => {
       "assets/css/style.css",
       "assets/images/favicon.svg",
     ]) {
-      assert.match(header, new RegExp(`assetUrl\\('${path.replace(/\./g, "\\.")}'\\)`));
+      assert.match(
+        header,
+        new RegExp(`assetUrl\\('${path.replace(/\./g, "\\.")}'\\)`),
+      );
     }
   });
 
@@ -34,7 +37,6 @@ describe("static asset versioning", () => {
     assert.doesNotMatch(header, /href="\/catalog\.php"/);
     assert.doesNotMatch(header, /href="\/about\.php"/);
   });
-
 
   it("catalog script is versioned through assetUrl()", () => {
     assert.match(footer, /assetUrl\('assets\/js\/script\.js'\)/);

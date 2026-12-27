@@ -12,6 +12,9 @@ function run({
   stored = null,
   external = false,
   custom404 = false,
+  manualPrompt = false,
+  writeFails = false,
+  protocol = "",
 } = {}) {
   const elements = [];
   const events = {};
@@ -84,18 +87,23 @@ function run({
   }
   let value = stored;
   let reloads = 0;
+  let now = Date.now();
+  let nextTimer = 0;
+  const timers = new Map();
   const document = {
     currentScript: {
       dataset: {
         project: "abc123",
         consent: external ? "external" : "",
-        paths: "/,/index.php",
+        paths: "/,/index.php,/catalog,/privacy,/privacy.php",
+        prompt: manualPrompt ? "manual" : "",
         css: "https://example.com/js/clarity-consent.css?v=42",
       },
       src: "https://example.com/js/clarity-consent.js?v=99",
     },
     head,
     body,
+    visibilityState: "visible",
     documentElement: { lang: "sk", style: {} },
     createElement: make,
     getElementById(id) {
@@ -129,6 +137,7 @@ function run({
     pathname: path,
     search: query,
     hostname: "sub.example.com",
+    protocol,
     reload() {
       reloads++;
     },
@@ -142,17 +151,32 @@ function run({
         return value;
       },
       setItem(k, v) {
+        if (writeFails) throw new Error("storage quota exceeded");
         value = v;
+      },
+      removeItem() {
+        value = null;
       },
     },
     URL,
     URLSearchParams,
-    Date,
+    Date: { now: () => now },
+    setTimeout(callback, delay) {
+      timers.set(++nextTimer, { callback, delay });
+      return nextTimer;
+    },
+    clearTimeout(id) {
+      timers.delete(id);
+    },
   });
   return {
     elements,
     events,
     docEvents,
+    timers,
+    advanceTime(elapsed) {
+      now += elapsed;
+    },
     window,
     body,
     documentElement: document.documentElement,
@@ -162,6 +186,9 @@ function run({
     },
     get value() {
       return value;
+    },
+    replaceStored(next) {
+      value = next;
     },
     scripts: () => elements.filter((e) => e.tag === "script"),
     dialog: () =>
@@ -233,6 +260,66 @@ s.elements
 assert.equal(s.reloads, 1);
 assert.equal(JSON.parse(s.value).granted, false);
 assert.ok(s.cookies.some((c) => c.includes("Domain=.example.com")));
+assert.ok(
+  s.cookies.some((c) => c.includes("Expires=Thu, 01 Jan 1970 00:00:00 GMT")),
+);
+assert.ok(
+  s.cookies.every((c) => !c.includes("Secure")),
+  "a non-HTTPS page must keep the non-Secure deletion",
+);
+
+const validGrant = JSON.stringify({
+  granted: true,
+  expires: Date.now() + 10000,
+});
+s = run({ stored: validGrant, writeFails: true });
+s.elements.find((e) => e.textContent === "Nastavenia analytiky").click();
+s.dialog()
+  .children.find((e) => e.textContent === "Odmietnuť")
+  .click();
+assert.equal(s.value, null, "failed writes must not retain a stored grant");
+assert.equal(s.reloads, 1);
+assert.equal(run({ stored: s.value }).scripts().length, 0);
+
+for (const notify of [
+  (site) => site.events.storage({ key: null }),
+  (site) => site.events.pageshow({ persisted: true }),
+]) {
+  s = run({ stored: validGrant });
+  s.replaceStored(null);
+  notify(s);
+  assert.equal(s.window.clarity.q.at(-1)[1].analytics_Storage, "denied");
+  assert.equal(s.reloads, 1);
+  assert.ok(s.cookies.some((cookie) => cookie.startsWith("_clck=;")));
+}
+
+s = run();
+s.replaceStored(
+  JSON.stringify({ granted: "yes", expires: Date.now() + 10000 }),
+);
+s.events.storage({ key: "clarity-consent-v1-abc123" });
+assert.equal(s.scripts().length, 0, "storage events require explicit consent");
+assert.ok(s.dialog());
+
+s = run({ protocol: "https:" });
+s.elements.find((e) => e.textContent === "Odmietnuť").click();
+assert.ok(
+  s.cookies.some((c) => c.startsWith("_clck=;") && c.includes("; Secure")),
+);
+assert.ok(
+  s.cookies.some(
+    (c) =>
+      c.startsWith("_clck=;") &&
+      c.includes("Expires=Thu, 01 Jan 1970 00:00:00 GMT") &&
+      !c.includes("Secure"),
+  ),
+  "HTTPS must still send the non-Secure deletion used by current Clarity cookies",
+);
+assert.ok(
+  s.cookies.some(
+    (c) => c.includes("Domain=.example.com") && c.includes("; Secure"),
+  ),
+);
 
 s = run();
 s.elements.find((e) => e.textContent === "Odmietnuť").click();
@@ -321,11 +408,33 @@ s.elements.find((e) => e.textContent === "Nastavenia analytiky").click();
 for (const path of ["/login.php", "/calculator.php", "/admin.php"])
   assert.equal(run({ path }).elements.length, 0);
 assert.equal(run({ path: "/this-path-does-not-exist" }).elements.length, 0);
+const errorPage = { path: "/this-path-does-not-exist", custom404: true };
+s = run(errorPage);
+assert.equal(s.dialog(), null, "a 404 does not interrupt recovery");
+s.elements.find((e) => e.textContent === "Nastavenia analytiky").click();
+s.dialog()
+  .children.find((e) => e.textContent === "Povoliť analytiku")
+  .click();
+assert.equal(JSON.parse(s.value).granted, true);
+assert.equal(s.dialog(), null);
+assert.equal(s.scripts().length, 0, "analytics never loads on a 404");
+assert.equal(run({ ...errorPage, stored: s.value }).scripts().length, 0);
+assert.equal(run({ stored: s.value }).scripts().length, 1);
+const policyPage = { path: "/privacy", manualPrompt: true };
+s = run(policyPage);
+assert.equal(s.dialog(), null, "the policy is readable before consent");
+assert.equal(s.scripts().length, 0);
+s.elements.find((e) => e.textContent === "Nastavenia analytiky").click();
+assert.ok(s.dialog(), "analytics settings stay available on the policy page");
+assert.equal(run({ ...policyPage, stored: validGrant }).scripts().length, 1);
 assert.ok(
-  run({ path: "/this-path-does-not-exist", custom404: true }).elements.length >
-    0,
-  "branded 404 pages must still offer analytics settings",
+  run({ path: "/catalog/" }).dialog(),
+  "public routes allow a trailing slash",
 );
+s = run({ ...policyPage, path: "/privacy/" });
+assert.equal(s.dialog(), null);
+assert.ok(s.elements.some((e) => e.textContent === "Nastavenia analytiky"));
+assert.equal(run({ path: "/catalog//" }).elements.length, 0);
 assert.equal(run({ query: "?token=private" }).elements.length, 0);
 assert.equal(run({ query: "?access_token=x" }).elements.length, 0);
 assert.ok(
@@ -344,6 +453,35 @@ s = run({
   stored: JSON.stringify({ granted: true, expires: Date.now() + 10000 }),
 });
 assert.equal(s.scripts().length, 1);
+s = run({
+  stored: JSON.stringify({ granted: true, expires: Date.now() + 10000 }),
+});
+assert.equal(s.timers.size, 1);
+s.advanceTime(10001);
+[...s.timers.values()][0].callback();
+assert.equal(s.reloads, 1, "expiry stops analytics in an open tab");
+assert.equal(s.timers.size, 0);
+assert.equal(s.window.clarity.q.at(-1)[1].analytics_Storage, "denied");
+
+s = run({
+  stored: JSON.stringify({
+    granted: true,
+    expires: Date.now() + 180 * 86400000,
+  }),
+});
+assert.equal([...s.timers.values()][0].delay, 2147483647);
+s.advanceTime(2147483647);
+[...s.timers.values()][0].callback();
+assert.equal(s.reloads, 0, "a timer checkpoint must preserve a valid grant");
+assert.equal(s.timers.size, 1);
+s.advanceTime(180 * 86400000);
+s.docEvents.visibilitychange();
+assert.equal(
+  s.reloads,
+  1,
+  "a resumed tab rechecks expiry before the timer fires",
+);
+
 s = run({ external: true });
 assert.equal(s.scripts().length, 0);
 s.events["site:analytics-consent"]({ detail: true });

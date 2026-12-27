@@ -9,11 +9,11 @@ const source = readFileSync(
   "utf8",
 );
 
-function catalog(reducedMotion) {
+function catalog(reducedMotion, initial = {}) {
   const timers = [];
   const cards = [
     {
-      title: "Vital Algorithm",
+      title: initial.title ?? "Vital Algorithm",
       author: "Walter",
       identifier: "B0HM2VHKFV",
       category: "Medical Thriller",
@@ -38,8 +38,8 @@ function catalog(reducedMotion) {
     style: {},
     getAttribute: (key) => data[key.replace("data-", "")],
   }));
-  const input = () => ({
-    value: "",
+  const input = (value = "") => ({
+    value,
     focused: false,
     addEventListener(event, listener) {
       this[event] = listener;
@@ -49,7 +49,7 @@ function catalog(reducedMotion) {
     },
   });
   const elements = {
-    "search-books": input(),
+    "search-books": input(initial.query || ""),
     "category-filter": input(),
     "language-filter": input(),
     "results-count": { textContent: "" },
@@ -273,6 +273,61 @@ test("identifier search ignores hyphen and space differences", () => {
     [true, false, true],
   );
   assert.equal(c.elements["results-count"].textContent, "1");
+
+  c.search("978\u20131234567890");
+  assert.equal(c.cards[1].hidden, false);
+  assert.equal(c.elements["results-count"].textContent, "1");
+
+  c.search("NEFRO\u2013SKNB\u20131");
+  assert.deepEqual(
+    c.cards.map((card) => card.hidden),
+    [true, true, false],
+  );
+
+  c.search("978\u00AD1234567890");
+  assert.equal(c.cards[1].hidden, false);
+
+  c.search("\u2013\u2014\u2212");
+  assert.deepEqual(
+    c.cards.map((card) => card.hidden),
+    [true, true, true],
+  );
+  assert.equal(c.elements["results-count"].textContent, "0");
+});
+
+test("search trims a non-breaking space the same way as PHP catalogTrim", () => {
+  const c = catalog(false);
+  c.search("\u00A0vital\u00A0");
+  assert.equal(c.elements["results-count"].textContent, "1");
+  assert.equal(c.cards[0].hidden, false);
+
+  c.search("\u00A0\u00A0");
+  assert.equal(c.elements["results-count"].textContent, "3");
+  assert.ok(c.cards.every((card) => !card.hidden));
+});
+
+test("search trims surrounding spaces and treats a blank query as empty", () => {
+  const c = catalog(false);
+  c.search("  vital  ");
+  assert.deepEqual(
+    c.cards.map((card) => card.hidden),
+    [false, true, true],
+  );
+  assert.equal(c.elements["results-count"].textContent, "1");
+
+  c.search("   ");
+  assert.equal(c.elements["results-count"].textContent, "3");
+  assert.ok(c.cards.every((card) => !card.hidden));
+  assert.equal(c.elements["no-results"].hidden, true);
+});
+
+test("does not scroll the empty panel during the initial render", () => {
+  const c = catalog(false, { query: "missing-title" });
+  assert.equal(c.elements["no-results"].scrolled, null);
+  assert.equal(c.elements["results-count"].textContent, "0");
+  assert.equal(c.elements["no-results"].hidden, false);
+  c.search("still-missing");
+  assert.equal(c.elements["no-results"].scrolled, null);
 });
 
 test("clear control restores all filters and returns focus to search", () => {
@@ -291,4 +346,17 @@ test("clear control restores all filters and returns focus to search", () => {
   assert.ok(c.cards.every((card) => !card.hidden));
   assert.equal(c.elements["no-results"].hidden, true);
   assert.equal(c.elements["search-books"].focused, true);
+});
+
+test("keeps the PHP search rules for Unicode identifiers and long queries", () => {
+  const title = "🟢".repeat(199) + "x";
+  const c = catalog(false, { title });
+  c.search("978\uFEFF1234567890");
+  assert.equal(c.elements["results-count"].textContent, "1");
+  c.search("978\u00851234567890");
+  assert.equal(c.elements["results-count"].textContent, "0");
+  c.search(title + "extra");
+  assert.equal(c.elements["results-count"].textContent, "1");
+  c.search("🟢".repeat(199) + "yextra");
+  assert.equal(c.elements["results-count"].textContent, "0");
 });

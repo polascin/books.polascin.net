@@ -4,15 +4,10 @@ require_once __DIR__ . '/includes/functions.php';
 // Load metadata
 $books = getBooks();
 
-// Honour name="q" so shared /catalog?q=… links prefill and filter on load.
-$catalogQuery = isset($_GET['q']) ? trim((string)$_GET['q']) : '';
-if ($catalogQuery !== '') {
-    if (function_exists('mb_substr')) {
-        $catalogQuery = mb_substr($catalogQuery, 0, 200);
-    } else {
-        $catalogQuery = substr($catalogQuery, 0, 200);
-    }
-}
+// Shared /catalog?q=&category=&language= links must filter before JavaScript
+// runs. Unknown category or language values are dropped so the controls and
+// the visible shelf cannot disagree.
+$catalogQuery = catalogRequestText('q', 200);
 
 $categories = [];
 $languages = [];
@@ -36,7 +31,19 @@ $languageList = array_keys($languages);
 sort($languageList, SORT_NATURAL | SORT_FLAG_CASE);
 
 $languageCount = count($languages);
-$featuredCategory = $categoryList[0] ?? 'Curated Collection';
+
+$catalogCategory = catalogCanonicalChoice($categoryList, catalogRequestText('category', 100));
+$catalogLanguage = catalogCanonicalChoice($languageList, catalogRequestText('language', 100));
+$catalogVisibility = [];
+$catalogVisibleCount = 0;
+foreach ($books as $index => $book) {
+    $visible = catalogBookMatches($book, $catalogQuery, $catalogCategory, $catalogLanguage);
+    $catalogVisibility[$index] = $visible;
+    if ($visible) {
+        $catalogVisibleCount++;
+    }
+}
+$showFilteredEmpty = $books !== [] && $catalogVisibleCount === 0;
 
 $pageTitle = 'Catalog of Books and Publications | Bibliotheca Polascini';
 $pageDescription = 'Browse the complete catalog of books, chapters, interviews, academic articles, and literary works by Lubomir Polascin and Walter Kyo Csoelle.';
@@ -85,8 +92,9 @@ foreach ($books as $index => $book) {
         }
     }
 
-    if (!empty($book['language'])) {
-        $bookEntity['inLanguage'] = (string)$book['language'];
+    $languageCode = catalogLanguageCode((string)($book['language'] ?? ''));
+    if ($languageCode !== '') {
+        $bookEntity['inLanguage'] = $languageCode;
     }
 
     if (!empty($book['year'])) {
@@ -135,13 +143,12 @@ include __DIR__ . '/includes/header.php';
         <div class="catalog-hero-grid px-6 py-8 md:px-10 md:py-10">
             <div>
                 <div class="catalog-kicker">Private Library Archive</div>
-                <h1 id="catalog-heading" class="font-cinzel text-3xl md:text-5xl font-bold tracking-[0.18em] text-slate-900">Catalogus Librorum</h1>
+                <h1 id="catalog-heading" lang="la" class="font-cinzel text-3xl md:text-5xl font-bold tracking-[0.18em] text-slate-900">Catalogus Librorum</h1>
                 <p class="catalog-intro font-playfair italic text-slate-700 mt-4">A living shelf of medicine, nephrology, interviews, academic contributions, and fiction shaped by clinical practice and literary work.</p>
                 <div class="catalog-chip-row mt-6">
                     <span class="catalog-chip"><?php echo count($books); ?> records</span>
                     <span class="catalog-chip"><?php echo count($categoryList); ?> categories</span>
                     <span class="catalog-chip"><?php echo $languageCount; ?> languages</span>
-                    <span class="catalog-chip"><?php echo esc_html($featuredCategory); ?></span>
                 </div>
             </div>
 
@@ -161,36 +168,39 @@ include __DIR__ . '/includes/header.php';
     </div>
 
     <div class="catalog-toolbar mb-10">
-        <div class="catalog-toolbar-main">
+        <form id="catalog-filters" class="catalog-toolbar-main" method="get" action="/catalog" role="search" aria-label="Filter the catalog">
             <div class="relative w-full md:flex-1">
-                <input type="search" id="search-books" name="q" value="<?php echo esc_html($catalogQuery); ?>" autocomplete="off" enterkeyhint="search" aria-label="Search catalog by title, author, or ISBN/ID" placeholder="Search by title, author, or ISBN/ID" class="catalog-search-input w-full pl-11 pr-4 py-3 bg-white/90 border border-slate-300 rounded-2xl focus:outline-none focus:ring-2 focus:ring-slate-800 transition-shadow">
+                <input type="search" id="search-books" name="q" maxlength="200" value="<?php echo esc_html($catalogQuery); ?>" autocomplete="off" enterkeyhint="search" aria-label="Search catalog by title, author, or ISBN/ID" placeholder="Search by title, author, or ISBN/ID" class="catalog-search-input w-full pl-11 pr-4 py-3 bg-white/90 border border-slate-300 rounded-2xl focus:outline-none focus:ring-2 focus:ring-slate-800 transition-shadow">
                 <svg aria-hidden="true" class="w-5 h-5 text-slate-400 absolute left-4 top-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
             </div>
 
             <div class="w-full md:w-64">
                 <label for="category-filter" class="sr-only">Filter by category</label>
-                <select id="category-filter" class="catalog-select w-full px-4 py-3 bg-white/90 border border-slate-300 rounded-2xl focus:outline-none focus:ring-2 focus:ring-slate-800 transition-shadow">
+                <select id="category-filter" name="category" class="catalog-select w-full px-4 py-3 bg-white/90 border border-slate-300 rounded-2xl focus:outline-none focus:ring-2 focus:ring-slate-800 transition-shadow">
                     <option value="">All categories</option>
                     <?php foreach ($categoryList as $category): ?>
-                        <option value="<?php echo esc_html($category); ?>"><?php echo esc_html($category); ?></option>
+                        <option value="<?php echo esc_html($category); ?>"<?php echo $category === $catalogCategory ? ' selected' : ''; ?>><?php echo esc_html($category); ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
 
             <div class="w-full md:w-64">
                 <label for="language-filter" class="sr-only">Filter by language</label>
-                <select id="language-filter" class="catalog-select w-full px-4 py-3 bg-white/90 border border-slate-300 rounded-2xl focus:outline-none focus:ring-2 focus:ring-slate-800 transition-shadow">
+                <select id="language-filter" name="language" class="catalog-select w-full px-4 py-3 bg-white/90 border border-slate-300 rounded-2xl focus:outline-none focus:ring-2 focus:ring-slate-800 transition-shadow">
                     <option value="">All languages</option>
                     <?php foreach ($languageList as $language): ?>
-                        <option value="<?php echo esc_html($language); ?>"><?php echo esc_html($language); ?></option>
+                        <option value="<?php echo esc_html($language); ?>"<?php echo $language === $catalogLanguage ? ' selected' : ''; ?>><?php echo esc_html($language); ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
-        </div>
+            <noscript>
+                <button type="submit" class="inline-flex min-h-[2.75rem] items-center justify-center rounded-2xl border border-slate-800 bg-slate-900 px-5 py-2.5 text-sm font-medium text-paper hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-800 focus:ring-offset-2">Apply filters</button>
+            </noscript>
+        </form>
 
         <div class="catalog-toolbar-meta mt-4 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-            <p class="catalog-summary text-sm text-slate-600" role="status" aria-atomic="true"><span id="results-count"><?php echo count($books); ?></span> items currently visible.<span id="catalog-empty-status" class="sr-only" hidden> No matching entries. Try another author or title, or clear the search and filters.</span></p>
-            <p class="catalog-summary text-sm text-slate-500">Use the filters to narrow the archive by title, author, or subject area.</p>
+            <p class="catalog-summary text-sm text-slate-600" role="status" aria-atomic="true"><span id="results-count"><?php echo (int)$catalogVisibleCount; ?></span> items currently visible.<span id="catalog-empty-status" class="sr-only"<?php echo $showFilteredEmpty ? '' : ' hidden'; ?>> No matching entries. Try another title, author, ISBN or ID, category, or language, or clear the search and filters.</span></p>
+            <p class="catalog-summary text-sm text-slate-600">Use search and the filters to narrow the archive by title, author, ISBN or ID, category, or language.</p>
         </div>
     </div>
 
@@ -198,15 +208,15 @@ include __DIR__ . '/includes/header.php';
         <div class="bg-white p-12 text-center rounded-lg shadow-sm border border-gray-200">
             <svg aria-hidden="true" class="w-16 h-16 text-gray-300 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path></svg>
             <h3 class="font-cinzel text-xl text-slate-700">No Books Found</h3>
-            <p class="font-playfair text-slate-500 mt-2 italic">The catalog is currently empty. Please add books to the data source.</p>
+            <p class="font-playfair text-slate-600 mt-2 italic">The catalog is currently empty. Please add books to the data source.</p>
         </div>
     <?php else: ?>
-        <div id="no-results" class="bg-white/90 p-10 text-center rounded-[1.5rem] shadow-sm border border-slate-200 mb-8" hidden>
+        <div id="no-results" class="bg-white/90 p-10 text-center rounded-[1.5rem] shadow-sm border border-slate-200 mb-8"<?php echo $showFilteredEmpty ? '' : ' hidden'; ?>>
             <h3 class="font-cinzel text-xl text-slate-800 tracking-[0.12em]">No Matching Entries</h3>
-            <p class="font-playfair italic text-slate-600 mt-3">Try another author or title, or clear the search and filters.</p>
-            <button type="button" id="clear-catalog-filters" class="mt-6 inline-flex min-h-[2.75rem] items-center justify-center rounded-2xl border border-slate-800 bg-slate-900 px-5 py-2.5 text-sm font-medium text-paper hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-800 focus:ring-offset-2">
+            <p class="font-playfair italic text-slate-600 mt-3">Try another title, author, ISBN or ID, category, or language, or clear the search and filters.</p>
+            <a id="clear-catalog-filters" href="/catalog" class="mt-6 inline-flex min-h-[2.75rem] items-center justify-center rounded-2xl border border-slate-800 bg-slate-900 px-5 py-2.5 text-sm font-medium text-paper hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-800 focus:ring-offset-2">
                 Clear search and filters
-            </button>
+            </a>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8" id="book-grid">
@@ -218,7 +228,7 @@ include __DIR__ . '/includes/header.php';
                     // Collect all valid URLs
                     foreach (['url', 'web_url'] as $urlKey) {
                         $candidateUrl = trim((string)($book[$urlKey] ?? ''));
-                        if ($candidateUrl !== '' && !in_array($candidateUrl, $bookUrls, true)) {
+                        if (safeUrl($candidateUrl) !== '#' && !in_array($candidateUrl, $bookUrls, true)) {
                             $bookUrls[] = $candidateUrl;
                         }
                     }
@@ -248,7 +258,15 @@ include __DIR__ . '/includes/header.php';
 
                     $bookCategory = trim((string)($book['category'] ?? ''));
                     $bookLanguage = trim((string)($book['language'] ?? ''));
+                    // Publication language of the title only. The blurb is editorial
+                    // and often written in a different language than the work.
+                    $titleLang = catalogLanguageCode($bookLanguage);
+                    $titleLangAttr = $titleLang !== '' && $titleLang !== 'en' ? ' lang="' . $titleLang . '"' : '';
                     $bookIdentifier = getBookIdentifier($book['isbn'] ?? '');
+                    // getBookIdentifier() returns null when the record has no
+                    // ISBN. Indexing null warns on PHP 8 and would be logged
+                    // once per such card.
+                    $bookIdentifierValue = is_array($bookIdentifier) ? (string)($bookIdentifier['value'] ?? '') : '';
                     $bookYear = trim((string)($book['year'] ?? ''));
                     // The JSON fallback source is hand-maintained, so a record
                     // may be missing any of these keys.
@@ -256,16 +274,16 @@ include __DIR__ . '/includes/header.php';
                     $bookAuthorText = (string)($book['author'] ?? '');
                     $bookDescriptionText = (string)($book['description'] ?? '');
                 ?>
-                 <article id="book-<?php echo (int)($book['id'] ?? ($index + 1)); ?>" class="book-item book-card paper-texture rounded-[1.5rem] overflow-hidden flex flex-col transition-all duration-300 transform" 
+                 <article id="book-<?php echo (int)($book['id'] ?? ($index + 1)); ?>" class="book-item book-card paper-texture rounded-[1.5rem] overflow-hidden flex flex-col transition-all duration-300 transform"<?php echo empty($catalogVisibility[$index]) ? ' hidden' : ''; ?>
                      data-title="<?php echo esc_html($bookTitleText); ?>" 
                      data-author="<?php echo esc_html($bookAuthorText); ?>"
-                     data-identifier="<?php echo esc_html($bookIdentifier['value'] ?? ''); ?>"
+                     data-identifier="<?php echo esc_html($bookIdentifierValue); ?>"
                      data-category="<?php echo esc_html($bookCategory); ?>"
                      data-language="<?php echo esc_html($bookLanguage); ?>">
                     
                     <div class="book-card-inner paper-texture h-full flex flex-col border border-transparent hover:border-slate-300 rounded-[1.5rem] overflow-hidden">
                         <div class="catalog-card-header border-b border-slate-300/80 px-6 py-5 md:px-7">
-                            <div class="catalog-card-kicker text-xs uppercase tracking-[0.2em] text-slate-500 mb-2">Bibliotheca Polascini</div>
+                            <div class="catalog-card-kicker text-xs uppercase tracking-[0.2em] mb-2">Bibliotheca Polascini</div>
                             <p class="font-playfair italic text-slate-700 text-sm leading-relaxed">Curated record from medical, academic, and literary publications.</p>
                         </div>
 
@@ -283,9 +301,9 @@ include __DIR__ . '/includes/header.php';
                             </div>
 
                             <div class="catalog-title-block mb-4">
-                                <h3 class="font-cinzel font-bold text-xl md:text-2xl text-slate-900 mb-2 leading-tight text-balance">
+                                <h3 class="font-cinzel font-bold text-xl md:text-2xl text-slate-900 mb-2 leading-tight text-balance"<?php echo $titleLangAttr; ?>>
                                     <?php if (!empty($titleUrl)): ?>
-                                        <a href="<?php echo safeUrl($titleUrl); ?>" target="_blank" rel="noopener noreferrer" class="book-title-link underline decoration-slate-600 underline-offset-4" aria-label="<?php echo esc_html($bookTitleText); ?> (opens in a new tab)">
+                                        <a href="<?php echo safeUrl($titleUrl); ?>"<?php echo $titleLangAttr; ?> target="_blank" rel="noopener noreferrer" class="book-title-link underline decoration-slate-600 underline-offset-4" aria-label="<?php echo esc_html($bookTitleText); ?> (opens in a new tab)">
                                             <?php echo esc_html($bookTitleText); ?>
                                         </a>
                                     <?php else: ?>
@@ -299,7 +317,7 @@ include __DIR__ . '/includes/header.php';
                                 <?php echo esc_html($bookDescriptionText); ?>
                             </p>
                             
-                            <div class="book-meta-strip mt-auto pt-4 border-t border-slate-300/60 flex flex-wrap gap-3 text-xs font-mono text-slate-500 items-center justify-between">
+                            <div class="book-meta-strip mt-auto pt-4 border-t border-slate-300/60 flex flex-wrap gap-3 text-xs font-mono text-slate-600 items-center justify-between">
                                 <span class="catalog-isbn"><?php echo esc_html($bookIdentifier !== null ? $bookIdentifier['label'] . ': ' . $bookIdentifier['value'] : 'No ISBN / ASIN'); ?></span>
                                 <?php if(!empty($bookLanguage)): ?>
                                     <span class="book-lang-chip bg-slate-200/80 px-3 py-1 rounded-full text-slate-600 uppercase tracking-[0.16em] text-[10px] font-semibold"><?php echo esc_html($bookLanguage); ?></span>
@@ -312,7 +330,7 @@ include __DIR__ . '/includes/header.php';
                                         <?php $linkLabel = $linkIndex === 0 ? 'View Online' : 'Source ' . ($linkIndex + 1); ?>
                                         <?php // Every card repeats "View Online"; the aria-label keeps the
                                               // links distinguishable in a screen reader's link list. ?>
-                                        <a href="<?php echo safeUrl($linkUrl); ?>" target="_blank" rel="noopener noreferrer" class="catalog-link-button inline-block px-4 py-2 text-xs font-cinzel tracking-[0.18em] border border-slate-800 text-slate-800 hover:bg-slate-800 hover:text-white transition-colors duration-200 rounded-full" aria-label="<?php echo esc_html($linkLabel . ': ' . ($bookTitleText !== '' ? $bookTitleText : 'catalog entry')); ?> (opens in a new tab)">
+                                        <a href="<?php echo safeUrl($linkUrl); ?>" target="_blank" rel="noopener noreferrer" class="catalog-link-button inline-flex min-h-[2.75rem] items-center px-4 py-2 text-xs font-cinzel tracking-[0.18em] border border-slate-800 text-slate-800 hover:bg-slate-800 hover:text-white transition-colors duration-200 rounded-full" aria-label="<?php echo esc_html($linkLabel . ': ' . ($bookTitleText !== '' ? $bookTitleText : 'catalog entry')); ?> (opens in a new tab)">
                                             <?php echo esc_html($linkLabel); ?>
                                         </a>
                                     <?php endforeach; ?>

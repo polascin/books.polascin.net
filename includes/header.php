@@ -78,9 +78,16 @@
 
     <?php foreach ($pageStructuredData as $structuredData): ?>
         <?php if (!empty($structuredData)): ?>
-            <?php // JSON_HEX_TAG escapes < and >, so a book title containing
-                  // "</script>" cannot close this element and inject markup. ?>
-            <script type="application/ld+json"><?php echo json_encode($structuredData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_PRETTY_PRINT); ?></script>
+            <?php
+            // JSON_HEX_TAG escapes < and >, so a book title containing
+            // "</script>" cannot close this element and inject markup.
+            // JSON_INVALID_UTF8_SUBSTITUTE keeps the rest of the object when
+            // one field has a bad byte. A failed encode must not echo false.
+            $jsonLd = json_encode($structuredData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PRETTY_PRINT);
+            if (is_string($jsonLd)):
+            ?>
+            <script type="application/ld+json"><?php echo $jsonLd; ?></script>
+            <?php endif; ?>
         <?php endif; ?>
     <?php endforeach; ?>
 </head>
@@ -91,12 +98,12 @@
     <!-- Main Header Area - Could contain navigation if needed later -->
     <header class="w-full bg-slate-900 text-paper py-4 shadow-md sticky top-0 z-50">
         <div class="container mx-auto px-4 flex flex-col gap-3 sm:flex-row justify-between items-center">
-            <a href="/" class="text-xl font-cinzel tracking-widest underline hover:text-white transition-colors">Bibliotheca Polascini</a>
+            <a href="/" class="inline-flex min-h-[2.75rem] items-center text-xl font-cinzel tracking-widest underline hover:text-white transition-colors">Bibliotheca Polascini</a>
             <nav aria-label="Main Navigation">
                 <ul class="flex space-x-6">
-                    <li><a href="/" class="hover:text-gray-300 transition-colors font-playfair italic underline"<?php echo $currentScript === 'index.php' ? ' aria-current="page"' : ''; ?>>Home</a></li>
-                    <li><a href="/catalog" class="hover:text-gray-300 transition-colors font-playfair italic underline"<?php echo $currentScript === 'catalog.php' ? ' aria-current="page"' : ''; ?>>Catalog</a></li>
-                    <li><a href="/about" class="hover:text-gray-300 transition-colors font-playfair italic underline"<?php echo $currentScript === 'about.php' ? ' aria-current="page"' : ''; ?>>About</a></li>
+                    <li><a href="/" class="inline-flex min-h-[2.75rem] items-center hover:text-gray-300 transition-colors font-playfair italic underline"<?php echo $currentScript === 'index.php' ? ' aria-current="page"' : ''; ?>>Home</a></li>
+                    <li><a href="/catalog" class="inline-flex min-h-[2.75rem] items-center hover:text-gray-300 transition-colors font-playfair italic underline"<?php echo $currentScript === 'catalog.php' ? ' aria-current="page"' : ''; ?>>Catalog</a></li>
+                    <li><a href="/about" class="inline-flex min-h-[2.75rem] items-center hover:text-gray-300 transition-colors font-playfair italic underline"<?php echo $currentScript === 'about.php' ? ' aria-current="page"' : ''; ?>>About</a></li>
                 </ul>
             </nav>
         </div>

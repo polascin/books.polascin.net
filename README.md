@@ -46,12 +46,17 @@ This copies `hooks/pre-commit` and `hooks/pre-push` into `.git/hooks/` and marks
 php setup_db.php
 ```
 
+Use a dedicated database for local setup. The script serializes setup runs,
+checks for missing columns and seeds an empty catalog in one transaction. If a
+row fails, the seed transaction rolls back and the command exits nonzero. On
+the legacy `VARCHAR(255)` schema, oversized cover values stay in the JSON file
+and the database stores an empty cover value for those entries.
+
 ### 4. Build the front-end assets
 
-The site loads **no third-party CDN** - fonts and Tailwind are served from our
-own origin, so opening a page discloses no visitor IP to Google or any other
-provider. Both build outputs are committed, so a plain clone already works and
-the server never builds anything; you only need Node when you change them.
+The site serves fonts and Tailwind from its own origin. Microsoft Clarity
+loads after a visitor grants optional analytics consent. Both build outputs
+are committed. You only need Node when changing the assets.
 
 ```bash
 npm ci                # installs exactly what package-lock.json pins
@@ -100,23 +105,26 @@ npm run fonts         # -> assets/fonts/*.woff2 + assets/css/fonts.css
 - Files whose names match known secret patterns (`.env`, `*.pem`, `*.key`, `id_rsa`, …)
 - Staged content containing credential patterns (`DB_PASS=`, `API_KEY=`, AWS/GCP/GitHub/Stripe key patterns)
 
-`hooks/pre-push` rescans all commits in the push range for the same patterns as a second line of defence.
-
-To bypass a **confirmed false positive** (e.g. a test fixture):
+The hooks share `tools/scan-secrets.sh`. Pre-commit scans the staged index.
+Pre-push scans the introduced commits and rejects the push if the revision
+range cannot be read. To run the same checks locally:
 
 ```bash
-git commit --no-verify   # use sparingly and with justification
+bash tools/scan-secrets.sh --staged
+bash tools/scan-secrets.sh --commits origin/main..HEAD
 ```
+
+The scanner reports the type of check that failed. It omits matching values
+from terminal output and CI logs.
 
 ### HTTP security headers
 
 `.htaccess` sets `X-Frame-Options`, `X-Content-Type-Options`, HSTS,
 `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`,
-`X-Permitted-Cross-Domain-Policies` and a **Content Security Policy** with no
-`'unsafe-inline'` and no third-party origins — the site loads nothing but its
-own assets, so the policy can stay strict. Anything added later that needs an
-inline `<script>`, an inline `style="…"` attribute or an external host has to be
-declared there first, or the browser will block it.
+`X-Permitted-Cross-Domain-Policies` and a Content Security Policy without
+`'unsafe-inline'`. The site serves its styles, fonts and application scripts
+locally. The policy permits Microsoft Clarity resources for visitors who
+enable optional analytics.
 
 `includes/`, `data/`, `tools/` and `hooks/` are blocked from the web by their
 own `.htaccess` files plus a `RedirectMatch`/`RewriteRule` fallback in the root
@@ -130,13 +138,12 @@ record). Neither is deployed — both are listed in `.deployignore`.
 
 ### GitHub Actions CI
 
-`.github/workflows/secret-scan.yml` runs on every push and pull request, scanning newly introduced commits with the same pattern set as the local hooks.
-
-For a new branch, CI also scans its reachable history. Empty assignment names
-inside Markdown code spans are treated as documentation, not credential values;
-nonempty assignments and other credentials on the same line remain scanned.
-`tools/tests/secret-scan.test.cjs` exercises the actual workflow scan block
-against the historical documentation and synthetic credential fixtures.
+`.github/workflows/secret-scan.yml` runs the same scanner on every push and
+pull request, including changes submitted without local hooks. For a new branch
+it scans the reachable history. The scanner accepts empty assignments inside
+Markdown code spans and checks the rest of each line.
+`tools/tests/secret-scan.test.cjs` exercises the staged scan with synthetic
+fixtures and verifies that unreadable revision ranges fail.
 
 `.github/workflows/deploy.yml` runs a `validate` job first — `php -l` over every
 tracked PHP file, `node --check` over the scripts, and a rebuild of the Tailwind

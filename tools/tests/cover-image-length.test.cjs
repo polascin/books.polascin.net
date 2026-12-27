@@ -4,7 +4,9 @@ const { readFileSync } = require("node:fs");
 const { resolve } = require("node:path");
 
 const root = resolve(__dirname, "../..");
-const books = JSON.parse(readFileSync(resolve(root, "data/books.json"), "utf8"));
+const books = JSON.parse(
+  readFileSync(resolve(root, "data/books.json"), "utf8"),
+);
 const setupDb = readFileSync(resolve(root, "setup_db.php"), "utf8");
 
 describe("cover_image column vs JSON payloads", () => {

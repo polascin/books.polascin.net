@@ -31,8 +31,21 @@ describe("Clarity consent dialog chrome", () => {
     );
   });
 
+  it("makes the privacy link a real 44px target", () => {
+    assert.match(
+      css,
+      /\.clarity-consent a\s*\{[^}]*display:\s*inline-flex[^}]*min-height:\s*2\.75rem/s,
+    );
+  });
+
   it("respects safe-area insets for the dialog and settings control", () => {
     assert.match(css, /\.clarity-consent\s*\{[^}]*safe-area-inset-bottom/s);
     assert.match(css, /\.clarity-settings\s*\{[^}]*safe-area-inset-bottom/s);
+  });
+  it("keeps the dialog scrollable in short viewports at every width", () => {
+    assert.match(
+      css,
+      /\.clarity-consent\s*\{[^}]*max-height:\s*calc\(100dvh[^}]*overflow-y:\s*auto/s,
+    );
   });
 });

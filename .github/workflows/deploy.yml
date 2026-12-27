@@ -92,10 +92,15 @@ jobs:
             echo "configured=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          [[ "$DEPLOY_USER" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::DEPLOY_USER contains unsupported characters."; exit 1; }
-          [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::DEPLOY_HOST contains unsupported characters."; exit 1; }
+          # A value that starts with "-" becomes an option once it is the first
+          # character of a single ssh or rsync argument. The first character
+          # has to be a letter, digit, dot or underscore for a user, and a
+          # letter or digit for a host. "--" before the destination is the
+          # second check.
+          [[ "$DEPLOY_USER" =~ ^[A-Za-z0-9._][A-Za-z0-9._-]*$ ]] || { echo "::error::DEPLOY_USER contains unsupported characters."; exit 1; }
+          [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || { echo "::error::DEPLOY_HOST contains unsupported characters."; exit 1; }
           REMOTE_PATH="${DEPLOY_REMOTE_PATH%/}"
-          if [[ -z "$REMOTE_PATH" || "$REMOTE_PATH" != /* || "$REMOTE_PATH" =~ ^/+$ || "$REMOTE_PATH" == *".."* || "$REMOTE_PATH" == *"//"* ]]; then
+          if [[ -z "$REMOTE_PATH" || "$REMOTE_PATH" != /* || "$REMOTE_PATH" =~ ^/+$ || "$REMOTE_PATH" == *".."* || "$REMOTE_PATH" == *"//"* || "$REMOTE_PATH" =~ [^A-Za-z0-9._/-] ]]; then
             echo "::error::DEPLOY_REMOTE_PATH must be a safe absolute non-root path."
             exit 1
           fi
@@ -126,9 +131,32 @@ jobs:
         run: |
           set -euo pipefail
           PORT="${DEPLOY_PORT:-22}"
-          ssh -i ~/.ssh/deploy_key -p "$PORT" -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" \
-            "test -d '$REMOTE_PATH'" \
-            || { echo "::error::Remote directory $REMOTE_PATH does not exist — create it first."; exit 1; }
+          # The port is passed to ssh. Reject anything that is not a decimal
+          # TCP port before it can change the command. Leading zeros are octal
+          # in [[ -gt ]], so they are rejected too. An empty secret stays 22.
+          if [[ ! "$PORT" =~ ^[1-9][0-9]{0,4}$ ]] || [[ "$PORT" -gt 65535 ]]; then
+            echo "::error::DEPLOY_PORT must be an integer from 1 to 65535."
+            exit 1
+          fi
+          # test -d returns 1 when the directory is missing. SSH itself returns
+          # 255 when the connection fails. Treating every non-zero status as a
+          # missing directory hid the real failure in the December deploy.
+          # The path is not printed: it is a secret-adjacent server location.
+          set +e
+          ssh -i ~/.ssh/deploy_key -p "$PORT" -o BatchMode=yes -o ConnectTimeout=20 \
+            -- "$DEPLOY_USER@$DEPLOY_HOST" "test -d '$REMOTE_PATH'"
+          status=$?
+          set -e
+          if [[ "$status" -eq 0 ]]; then
+            echo "Remote directory is present."
+            exit 0
+          fi
+          if [[ "$status" -eq 1 ]]; then
+            echo "::error::Remote directory does not exist. Create it before deploying."
+          else
+            echo "::error::SSH to the deploy host failed (exit ${status}). The directory check did not run."
+          fi
+          exit 1
 
       - name: Rsync repository to web root
         if: steps.cfg.outputs.configured == 'true'
@@ -140,13 +168,19 @@ jobs:
         run: |
           set -euo pipefail
           PORT="${DEPLOY_PORT:-22}"
+          # $PORT is interpolated into the rsync -e command. The same decimal
+          # check as the directory step keeps a bad secret from changing ssh.
+          if [[ ! "$PORT" =~ ^[1-9][0-9]{0,4}$ ]] || [[ "$PORT" -gt 65535 ]]; then
+            echo "::error::DEPLOY_PORT must be an integer from 1 to 65535."
+            exit 1
+          fi
           # Bez --delete: serverové súbory mimo repozitára (konfigurácia,
           # databáza, nahraný obsah) zostávajú nedotknuté.
           rsync -rlptz --itemize-changes \
             --chmod=D755,F644 \
             --exclude-from=.deployignore \
             -e "ssh -i ~/.ssh/deploy_key -p $PORT -o BatchMode=yes" \
-            ./ "$DEPLOY_USER@$DEPLOY_HOST:$REMOTE_PATH/"
+            -- ./ "$DEPLOY_USER@$DEPLOY_HOST:$REMOTE_PATH/"
 
       - name: Smoke test
         if: steps.cfg.outputs.configured == 'true'

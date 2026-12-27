@@ -22,10 +22,7 @@ describe("footer legal links", () => {
   });
 
   it("underlines footer and about text links so they are not color-only", () => {
-    assert.match(
-      footer,
-      /href="\/privacy"[^>]*class="[^"]*underline/,
-    );
+    assert.match(footer, /href="\/privacy"[^>]*class="[^"]*underline/);
     assert.match(footer, /href="\/terms"[^>]*class="[^"]*underline/);
     assert.match(
       footer,
@@ -48,24 +45,26 @@ describe("header and home text links", () => {
       header,
       /href="\/"[^>]*class="[^"]*font-playfair[^"]*underline/,
     );
-    assert.match(
-      header,
-      /href="\/catalog"[^>]*class="[^"]*underline/,
-    );
-    assert.match(
-      header,
-      /href="\/about"[^>]*class="[^"]*underline/,
-    );
-    assert.match(
-      index,
-      /href="\/about"[^>]*class="[^"]*underline/,
-    );
+    assert.match(header, /href="\/catalog"[^>]*class="[^"]*underline/);
+    assert.match(header, /href="\/about"[^>]*class="[^"]*underline/);
+    assert.match(index, /href="\/about"[^>]*class="[^"]*underline/);
   });
 
   it("underlines the site brand link so it is not color-only", () => {
     assert.match(
       header,
       /href="\/"[^>]*class="[^"]*font-cinzel[^"]*\bunderline\b/,
+    );
+  });
+
+  it("gives the brand, nav and footer legal links a 44px minimum height", () => {
+    for (const source of [header, footer]) {
+      assert.match(source, /inline-flex min-h-\[2\.75rem\] items-center/);
+    }
+    assert.match(index, /href="\/about"[^>]*class="[^"]*min-h-\[2\.75rem\]/);
+    assert.match(
+      about,
+      /href="https:\/\/polascin\.net"[^>]*class="[^"]*min-h-\[2\.75rem\]/,
     );
   });
 });
